@@ -544,4 +544,117 @@ router.get(
   }
 );
 
+router.get(
+  '/events/:eventId/installments-summary',
+  auth(['ADMIN', 'STAFF']),
+  async (req, res) => {
+    try {
+      const eventId = Number(req.params.eventId);
+      if (!eventId) return res.status(400).json({ message: 'eventId inválido' });
+
+      const allowed = await canViewEventReports(req, eventId);
+      if (!allowed) return res.status(403).json({ message: 'No autorizado' });
+
+      // Cuentas por cobrar y Recaudado
+      const carteraRes = await db.query(
+        `SELECT 
+           COALESCE(SUM(o.total_paid_cents), 0) AS total_recaudado,
+           COALESCE(SUM(CASE WHEN o.installment_status = 'IN_PROGRESS' THEN o.remaining_balance_cents ELSE 0 END), 0) AS total_cartera,
+           COUNT(*) FILTER (WHERE o.installment_status = 'IN_PROGRESS') AS orders_in_progress,
+           COUNT(*) FILTER (WHERE o.installment_status = 'COMPLETED') AS orders_completed
+         FROM orders o
+         WHERE o.is_installment_payment = true
+           AND o.status != 'CANCELLED'
+           AND (
+             EXISTS (
+               SELECT 1
+               FROM order_items oi
+               JOIN ticket_types tt ON tt.id = oi.ticket_type_id
+               WHERE oi.order_id = o.id AND tt.event_id = $1
+             )
+             OR EXISTS (
+               SELECT 1
+               FROM event_seats s
+               WHERE s.id = o.seat_id AND s.event_id = $1
+             )
+           )`,
+        [eventId]
+      );
+
+      // Listado de ordenes en abono
+      const ordersRes = await db.query(
+        `SELECT 
+           o.id AS order_id,
+           o.status AS order_status,
+           o.buyer_name,
+           o.buyer_email,
+           o.buyer_phone,
+           o.group_custom_name,
+           s.code AS seat_code,
+           o.total_cents,
+           o.total_paid_cents,
+           o.remaining_balance_cents,
+           o.installment_status,
+           COALESCE(
+             (SELECT string_agg(tt.name || ' (x' || oi.quantity || ')', ', ')
+              FROM order_items oi
+              JOIN ticket_types tt ON tt.id = oi.ticket_type_id
+              WHERE oi.order_id = o.id),
+             'Ticket'
+           ) AS ticket_name
+         FROM orders o
+         LEFT JOIN event_seats s ON o.seat_id = s.id
+         WHERE o.is_installment_payment = true
+           AND o.status != 'CANCELLED'
+           AND (
+             EXISTS (
+               SELECT 1
+               FROM order_items oi
+               JOIN ticket_types tt ON tt.id = oi.ticket_type_id
+               WHERE oi.order_id = o.id AND tt.event_id = $1
+             )
+             OR s.event_id = $1
+           )
+         ORDER BY o.created_at DESC`,
+        [eventId]
+      );
+
+      // Flujo de caja por metodo
+      const methodsRes = await db.query(
+        `SELECT 
+           i.payment_method,
+           SUM(i.amount_cents) AS total_cents,
+           COUNT(i.id) AS count
+         FROM order_installments i
+         JOIN orders o ON i.order_id = o.id
+         WHERE i.status = 'APPROVED'
+           AND (
+             EXISTS (
+               SELECT 1
+               FROM order_items oi
+               JOIN ticket_types tt ON tt.id = oi.ticket_type_id
+               WHERE oi.order_id = o.id AND tt.event_id = $1
+             )
+             OR EXISTS (
+               SELECT 1
+               FROM event_seats s
+               WHERE s.id = o.seat_id AND s.event_id = $1
+             )
+           )
+         GROUP BY i.payment_method`,
+        [eventId]
+      );
+
+      res.json({
+        cartera: carteraRes.rows[0],
+        orders: ordersRes.rows,
+        methods: methodsRes.rows
+      });
+    } catch (error) {
+      console.error('GET /reports/events/:eventId/installments-summary', error);
+      res.status(500).json({ message: 'Error interno del servidor' });
+    }
+  }
+);
+
 module.exports = router;

@@ -1,7 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const axios = require('axios');
-const { sendPDFWhatsApp, sendTicketsWhatsAppForOrder, sendMassWhatsAppByTicketType } = require('../services/whatsappService');
+const { sendPDFWhatsApp, sendTicketsWhatsAppForOrder, sendMassWhatsAppByTicketType, sendBroadcastWhatsApp } = require('../services/whatsappService');
 
 // GET: Validación del webhook por parte de Meta
 router.get('/webhook', (req, res) => {
@@ -106,6 +106,51 @@ router.post('/send-mass-by-ticket-type', async (req, res) => {
     res.json(result);
   } catch (error) {
     console.error('❌ Error en envío masivo de WhatsApp:', error.message);
+    res.status(500).json({
+      success: false,
+      error: error.message
+    });
+  }
+});
+
+// POST: Endpoint para difusión masiva / Broadcast a lista de números o clientes de BD
+router.post('/send-broadcast', async (req, res) => {
+  const {
+    phoneNumbers,
+    fromDatabase,
+    eventId,
+    templateName,
+    templateLanguage,
+    bodyParameters,
+    headerImageUrl,
+    dryRun
+  } = req.body;
+
+  if (!templateName) {
+    return res.status(400).json({ error: 'Falta parámetro obligatorio "templateName"' });
+  }
+
+  if (!fromDatabase && (!Array.isArray(phoneNumbers) || phoneNumbers.length === 0)) {
+    return res.status(400).json({
+      error: 'Debes proporcionar una lista de teléfonos en "phoneNumbers" o activar "fromDatabase: true".'
+    });
+  }
+
+  try {
+    const result = await sendBroadcastWhatsApp({
+      phoneNumbers,
+      fromDatabase: fromDatabase === true,
+      eventId,
+      templateName,
+      templateLanguage: templateLanguage || 'es',
+      bodyParameters,
+      headerImageUrl,
+      dryRun: dryRun === true
+    });
+
+    res.json(result);
+  } catch (error) {
+    console.error('❌ Error en /api/whatsapp/send-broadcast:', error.message);
     res.status(500).json({
       success: false,
       error: error.message

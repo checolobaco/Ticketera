@@ -14,6 +14,7 @@ export default function AdminBoxOffice() {
   const [processing, setProcessing] = useState(false);
   
   // Status & Permissions
+  const [isOwner, setIsOwner] = useState(false);
   const [isBoxofficeEnabled, setIsBoxofficeEnabled] = useState(true);
   const [staffList, setStaffList] = useState([]);
   const [myPermission, setMyPermission] = useState(true);
@@ -34,10 +35,15 @@ export default function AdminBoxOffice() {
       try {
         setLoading(true);
 
-        // Fetch Event Details (boxoffice enabled status)
+        // Fetch Event Details (boxoffice enabled status & owner)
         const evRes = await api.get(`/api/events/${id}`);
-        if (evRes.data && evRes.data.is_boxoffice_enabled !== undefined) {
-          setIsBoxofficeEnabled(evRes.data.is_boxoffice_enabled);
+        if (evRes.data) {
+          if (evRes.data.is_boxoffice_enabled !== undefined) {
+            setIsBoxofficeEnabled(evRes.data.is_boxoffice_enabled);
+          }
+          if (user?.id && Number(evRes.data.created_by_user_id) === Number(user.id)) {
+            setIsOwner(true);
+          }
         }
 
         // Fetch Ticket Types
@@ -126,9 +132,11 @@ export default function AdminBoxOffice() {
     });
   };
 
-  const visibleTicketTypes = isAdmin 
-    ? ticketTypes 
-    : ticketTypes.filter(t => t.status === 'ACTIVE');
+  const canGenerateZero = isAdmin || isOwner;
+
+  const visibleTicketTypes = canGenerateZero
+    ? ticketTypes
+    : ticketTypes.filter(t => t.status === 'ACTIVE' && Number(t.price_pesos) > 0);
 
   const selectedItems = visibleTicketTypes.filter(t => (quantities[t.id] || 0) > 0).map(t => ({
     ticket_type_id: t.id,
@@ -443,21 +451,54 @@ export default function AdminBoxOffice() {
           <div style={{ display: 'flex', gap: 12, flexDirection: 'column' }}>
             <button 
               onClick={() => handleCheckout(true)}
-              disabled={processing || totalPesos === 0}
-              style={{ width: '100%', padding: 14, background: '#10B981', color: '#FFF', border: 'none', borderRadius: 8, fontWeight: 'bold', fontSize: 15, cursor: processing || totalPesos === 0 ? 'not-allowed' : 'pointer' }}
+              disabled={processing || selectedItems.length === 0 || (!canGenerateZero && totalPesos === 0)}
+              style={{ width: '100%', padding: 14, background: '#10B981', color: '#FFF', border: 'none', borderRadius: 8, fontWeight: 'bold', fontSize: 15, cursor: processing || selectedItems.length === 0 || (!canGenerateZero && totalPesos === 0) ? 'not-allowed' : 'pointer' }}
             >
               {processing ? 'Procesando...' : '💰 Cobrar y Dar Ingreso Automático'}
             </button>
 
             <button 
               onClick={() => handleCheckout(false)}
-              disabled={processing || totalPesos === 0}
-              style={{ width: '100%', padding: 14, background: '#3B82F6', color: '#FFF', border: 'none', borderRadius: 8, fontWeight: 'bold', fontSize: 15, cursor: processing || totalPesos === 0 ? 'not-allowed' : 'pointer' }}
+              disabled={processing || selectedItems.length === 0 || (!canGenerateZero && totalPesos === 0)}
+              style={{ width: '100%', padding: 14, background: '#3B82F6', color: '#FFF', border: 'none', borderRadius: 8, fontWeight: 'bold', fontSize: 15, cursor: processing || selectedItems.length === 0 || (!canGenerateZero && totalPesos === 0) ? 'not-allowed' : 'pointer' }}
             >
               {processing ? 'Procesando...' : '📱 Cobrar y Enviar Entradas'}
             </button>
           </div>
         </div>
+
+        {/* SECCION ABONOS */}
+        <div style={{ background: '#FFF', padding: '16px 14px', borderRadius: 12, border: '1px solid #E5E7EB', marginBottom: 80, boxSizing: 'border-box' }}>
+          <h3 style={{ marginTop: 0 }}>Registrar Abono a Orden</h3>
+          <p style={{ fontSize: 13, color: '#4b5563', marginBottom: 16 }}>Busque el número de orden de un Palco o Ticket en Abono para registrar un pago presencial (Efectivo/Datáfono).</p>
+          
+          <div style={{ display: 'flex', gap: 8, marginBottom: 16 }}>
+            <input 
+               type="text" 
+               placeholder="N° Orden (Ej: 1542)" 
+               id="abonoOrderId"
+               style={{ flex: 1, padding: 10, borderRadius: 6, border: '1px solid #D1D5DB' }}
+            />
+            <button className="btn-primary" onClick={async () => {
+              const oId = document.getElementById('abonoOrderId').value.trim();
+              if (!oId) return;
+              try {
+                const amt = prompt('Ingrese el monto del abono en pesos (COP):');
+                if (!amt) return;
+                
+                const res = await api.post(`/api/palcos/orders/${encodeURIComponent(oId)}/installments`, {
+                   amount_cents: Number(amt) * 100,
+                   payment_method: 'EFECTIVO_TAQUILLA'
+                });
+                const remPesos = Math.round(Number(res.data?.remaining_balance_cents || 0) / 100);
+                alert(`Abono registrado correctamente. Saldo pendiente: $${remPesos.toLocaleString('es-CO')} COP`);
+              } catch (e) {
+                 alert('Error registrando abono: ' + (e.response?.data?.error || e.message));
+              }
+            }}>Registrar Abono</button>
+          </div>
+        </div>
+
       </div>
     </div>
   );

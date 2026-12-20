@@ -148,14 +148,15 @@ router.get('/my', auth(['CLIENT', 'ADMIN', 'STAFF']), async (req, res) => {
       JOIN events e ON e.id = tt.event_id
       LEFT JOIN orders o ON o.id = t.order_id
       WHERE (
-        ($1 <> '' AND (LOWER(t.holder_email) = $1 OR LOWER(o.buyer_email) = $1))
+        t.owner_user_id = $4
+        OR ($1 <> '' AND (LOWER(t.holder_email) = $1 OR LOWER(o.buyer_email) = $1))
         OR ($1 = '' AND $2 <> '' AND LENGTH($2) >= 7 AND (REGEXP_REPLACE(COALESCE(t.holder_phone, ''), '\\D', '', 'g') = $2 OR REGEXP_REPLACE(COALESCE(o.buyer_phone, ''), '\\D', '', 'g') = $2))
         OR ($1 = '' AND $3 <> '' AND (t.holder_cc = $3 OR o.buyer_cc = $3))
       )
       ORDER BY t.created_at DESC
       LIMIT 200
     `;
-    const { rows } = await db.query(sql, [userEmail, userPhone, userCc]);
+    const { rows } = await db.query(sql, [userEmail, userPhone, userCc, userId]);
     return res.json(rows);
 
   } catch (err) {

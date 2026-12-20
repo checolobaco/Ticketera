@@ -433,7 +433,7 @@ async function sendOTPWhatsApp({ toPhone, otpCode }) {
 /**
  * Envía un mensaje de plantilla de texto a través de WhatsApp Cloud API
  */
-async function sendTemplateWhatsApp({ to, templateName, templateLanguage = 'es', bodyParameters = [] }) {
+async function sendTemplateWhatsApp({ to, templateName, templateLanguage = 'es', bodyParameters = [], headerImageUrl = null }) {
   const accessToken = process.env.WHATSAPP_ACCESS_TOKEN || process.env.ACCESS_TOKEN;
   const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID || process.env.PHONE_NUMBER_ID;
 
@@ -446,6 +446,27 @@ async function sendTemplateWhatsApp({ to, templateName, templateLanguage = 'es',
     throw new Error(`El número telefónico "${to}" es inválido.`);
   }
 
+  const components = [];
+
+  if (headerImageUrl) {
+    components.push({
+      type: 'header',
+      parameters: [
+        {
+          type: 'image',
+          image: { link: headerImageUrl }
+        }
+      ]
+    });
+  }
+
+  if (bodyParameters && bodyParameters.length > 0) {
+    components.push({
+      type: 'body',
+      parameters: bodyParameters.map(param => ({ type: 'text', text: String(param) }))
+    });
+  }
+
   const url = `https://graph.facebook.com/v20.0/${phoneNumberId}/messages`;
   const payload = {
     messaging_product: 'whatsapp',
@@ -454,25 +475,40 @@ async function sendTemplateWhatsApp({ to, templateName, templateLanguage = 'es',
     type: 'template',
     template: {
       name: templateName,
-      language: { code: templateLanguage },
-      components: [
-        {
-          type: 'body',
-          parameters: bodyParameters.map(param => ({ type: 'text', text: String(param) }))
-        }
-      ]
+      language: { code: templateLanguage }
     }
   };
 
+  if (components.length > 0) {
+    payload.template.components = components;
+  }
+
   const httpsAgent = new (require('https').Agent)({ keepAlive: false, family: 4 });
-  const response = await axios.post(url, payload, {
-    headers: {
-      'Authorization': `Bearer ${accessToken}`,
-      'Content-Type': 'application/json',
-      'Connection': 'close'
-    },
-    httpsAgent
-  });
+  let response;
+  let retries = 3;
+
+  while (retries > 0) {
+    try {
+      response = await axios.post(url, payload, {
+        headers: {
+          'Authorization': `Bearer ${accessToken}`,
+          'Content-Type': 'application/json',
+          'Connection': 'close'
+        },
+        httpsAgent,
+        timeout: 15000
+      });
+      break;
+    } catch (err) {
+      retries--;
+      if (retries > 0 && (!err.response || err.response.status >= 500 || err.code === 'ECONNRESET' || err.code === 'ETIMEDOUT')) {
+        console.warn(`⚠️ Error de red enviando plantilla WhatsApp a ${cleanedTo} (${err.message}). Reintentando en 2s...`);
+        await new Promise(res => setTimeout(res, 2000));
+      } else {
+        throw err;
+      }
+    }
+  }
 
   return response.data;
 }
@@ -624,11 +660,277 @@ async function sendMassWhatsAppByTicketType({
   };
 }
 
+/**
+ * Envío masivo de campañas de difusión (Broadcast / Marketing)
+ * Soporta:
+ *  - Lista directa de números en array: ["3001234567", "573109876543", ...]
+ *  - O compradores desde la base de datos (fromDatabase: true, eventId opcional)
+ */
+async function sendBroadcastWhatsApp({
+  phoneNumbers = [],
+  fromDatabase = false,
+  eventId = null,
+  templateName,
+  templateLanguage = 'es',
+  bodyParameters = [],
+  headerImageUrl = null,
+  dryRun = false
+}) {
+  if (!templateName) {
+    throw new Error('El parámetro "templateName" es obligatorio.');
+  }
+
+  let targets = [];
+
+  // Opción A: Obtener compradores con órdenes pagadas desde la base de datos
+  if (fromDatabase) {
+    let dbQuery = `
+      SELECT DISTINCT o.buyer_phone, o.buyer_name
+      FROM orders o
+      JOIN tickets t ON t.order_id = o.id
+      JOIN ticket_types tt ON tt.id = t.ticket_type_id
+      WHERE o.status = 'PAID'
+        AND o.buyer_phone IS NOT NULL
+    `;
+    const params = [];
+    if (eventId) {
+      dbQuery += ` AND tt.event_id = $1`;
+      params.push(eventId);
+    }
+    const { rows } = await db.query(dbQuery, params);
+    targets = rows.map(r => ({
+      phone: r.buyer_phone,
+      name: r.buyer_name || 'Cliente'
+    }));
+  }
+
+  // Opción B: Teléfonos enviados directamente en el payload
+  if (Array.isArray(phoneNumbers) && phoneNumbers.length > 0) {
+    for (const item of phoneNumbers) {
+      if (typeof item === 'string') {
+        targets.push({ phone: item, name: 'Cliente' });
+      } else if (item && typeof item === 'object' && item.phone) {
+        targets.push({ phone: item.phone, name: item.name || 'Cliente' });
+      }
+    }
+  }
+
+  // Sanitizar y desduplicar números telefónicos
+  const seenPhones = new Set();
+  const validTargets = [];
+  const invalidTargets = [];
+
+  for (const t of targets) {
+    try {
+      const sanitized = sanitizePhoneNumber(t.phone);
+      if (!seenPhones.has(sanitized)) {
+        seenPhones.add(sanitized);
+        validTargets.push({ ...t, sanitizedPhone: sanitized });
+      }
+    } catch (e) {
+      invalidTargets.push({ phone: t.phone, reason: e.message });
+    }
+  }
+
+  if (validTargets.length === 0) {
+    return {
+      success: false,
+      message: 'No se encontraron números telefónicos válidos para el envío.',
+      invalidTargets
+    };
+  }
+
+  // Modo simulación (Dry Run): Retorna el análisis sin enviar
+  if (dryRun) {
+    return {
+      success: true,
+      dryRun: true,
+      totalValidTargets: validTargets.length,
+      totalInvalid: invalidTargets.length,
+      sampleTargets: validTargets.slice(0, 10).map(t => ({
+        phone: t.sanitizedPhone,
+        name: t.name
+      })),
+      invalidTargets: invalidTargets.slice(0, 10)
+    };
+  }
+
+  const results = [];
+  let sentCount = 0;
+  let failedCount = 0;
+
+  for (const t of validTargets) {
+    // Si bodyParameters contiene "{{name}}", reemplaza por el nombre del cliente si está disponible
+    let perTargetParams = [...bodyParameters];
+    if (perTargetParams.length === 1 && perTargetParams[0] === '{{name}}') {
+      perTargetParams = [t.name];
+    }
+
+    try {
+      const res = await sendTemplateWhatsApp({
+        to: t.sanitizedPhone,
+        templateName,
+        templateLanguage,
+        bodyParameters: perTargetParams,
+        headerImageUrl
+      });
+
+      sentCount++;
+      results.push({
+        phone: t.sanitizedPhone,
+        name: t.name,
+        status: 'SENT',
+        messageId: res?.messages?.[0]?.id
+      });
+    } catch (err) {
+      failedCount++;
+      results.push({
+        phone: t.sanitizedPhone,
+        name: t.name,
+        status: 'FAILED',
+        error: err.response?.data?.error?.message || err.message
+      });
+    }
+
+    // Intervalo de 100ms para respetar límites de concurrencia de WhatsApp Cloud API
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+
+  return {
+    success: true,
+    totalTargets: validTargets.length,
+    sentCount,
+    failedCount,
+    results
+  };
+}
+
+/**
+ * Envía una notificación por WhatsApp informando al cliente que su abono fue aprobado
+ * y mostrando su saldo pendiente.
+ * Plantilla recomendada en Meta/Facebook: `abono_aprobado_cloudtickets` (UTILITY, es)
+ */
+async function sendInstallmentApprovedWhatsApp({ to, buyerName, eventName, orderId, amountPaidCents, remainingBalanceCents }) {
+  if (!to) return { success: false, skipped: true, reason: 'NO_PHONE' };
+
+  const accessToken = process.env.WHATSAPP_ACCESS_TOKEN || process.env.ACCESS_TOKEN;
+  const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID || process.env.PHONE_NUMBER_ID;
+
+  if (!accessToken || !phoneNumberId) {
+    throw new Error('Variables de entorno de WhatsApp (WHATSAPP_ACCESS_TOKEN o WHATSAPP_PHONE_NUMBER_ID) no configuradas.');
+  }
+
+  const cleanedTo = sanitizePhoneNumber(to);
+  const templateName = process.env.WHATSAPP_INSTALLMENT_TEMPLATE_NAME || 'abono_aprobado_cloudtickets';
+  const templateLanguage = process.env.WHATSAPP_TEMPLATE_LANGUAGE || 'es';
+  const amountFormatted = Math.round(Number(amountPaidCents || 0) / 100).toLocaleString('es-CO');
+  const balanceFormatted = Math.round(Number(remainingBalanceCents || 0) / 100).toLocaleString('es-CO');
+
+  const url = `https://graph.facebook.com/v20.0/${phoneNumberId}/messages`;
+  const payload = {
+    messaging_product: 'whatsapp',
+    recipient_type: 'individual',
+    to: cleanedTo,
+    type: 'template',
+    template: {
+      name: templateName,
+      language: { code: templateLanguage },
+      components: [
+        {
+          type: 'body',
+          parameters: [
+            { type: 'text', text: String(buyerName || 'Cliente') },
+            { type: 'text', text: String(eventName || 'Evento') },
+            { type: 'text', text: String(orderId) },
+            { type: 'text', text: amountFormatted },
+            { type: 'text', text: balanceFormatted }
+          ]
+        }
+      ]
+    }
+  };
+
+  const httpsAgent = new (require('https').Agent)({ keepAlive: false, family: 4 });
+  const response = await axios.post(url, payload, {
+    headers: {
+      'Authorization': `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+      'Connection': 'close'
+    },
+    httpsAgent
+  });
+
+  return { success: true, data: response.data };
+}
+
+/**
+ * Envía un recordatorio de saldo pendiente por WhatsApp usando la plantilla
+ * `recordatorio_saldo_cloudtickets` (6 parámetros en body).
+ */
+async function sendInstallmentReminderWhatsApp({ to, buyerName, eventName, orderId, totalPaidCents, remainingBalanceCents }) {
+  if (!to) throw new Error('El cliente no tiene número de teléfono registrado.');
+
+  const accessToken = process.env.WHATSAPP_ACCESS_TOKEN || process.env.ACCESS_TOKEN;
+  const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID || process.env.PHONE_NUMBER_ID;
+
+  if (!accessToken || !phoneNumberId) {
+    throw new Error('Variables de entorno de WhatsApp (WHATSAPP_ACCESS_TOKEN o WHATSAPP_PHONE_NUMBER_ID) no configuradas.');
+  }
+
+  const cleanedTo = sanitizePhoneNumber(to);
+  const templateName = process.env.WHATSAPP_INSTALLMENT_REMINDER_TEMPLATE_NAME || 'recordatorio_saldo_cloudtickets';
+  const templateLanguage = process.env.WHATSAPP_TEMPLATE_LANGUAGE || 'es';
+  const paidFormatted = Math.round(Number(totalPaidCents || 0) / 100).toLocaleString('es-CO');
+  const balanceFormatted = Math.round(Number(remainingBalanceCents || 0) / 100).toLocaleString('es-CO');
+  const baseUrl = String(process.env.FRONTEND_URL || 'https://cloud-tickets.com').replace(/\/+$/, '');
+  const myTicketsUrl = `${baseUrl}/my-tickets`;
+
+  const url = `https://graph.facebook.com/v20.0/${phoneNumberId}/messages`;
+  const payload = {
+    messaging_product: 'whatsapp',
+    recipient_type: 'individual',
+    to: cleanedTo,
+    type: 'template',
+    template: {
+      name: templateName,
+      language: { code: templateLanguage },
+      components: [
+        {
+          type: 'body',
+          parameters: [
+            { type: 'text', text: String(buyerName || 'Cliente') },
+            { type: 'text', text: String(eventName || 'Evento') },
+            { type: 'text', text: String(orderId) },
+            { type: 'text', text: paidFormatted },
+            { type: 'text', text: balanceFormatted },
+            { type: 'text', text: myTicketsUrl }
+          ]
+        }
+      ]
+    }
+  };
+
+  const httpsAgent = new (require('https').Agent)({ keepAlive: false, family: 4 });
+  const response = await axios.post(url, payload, {
+    headers: {
+      'Authorization': `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+      'Connection': 'close'
+    },
+    httpsAgent
+  });
+
+  return { success: true, data: response.data };
+}
+
 module.exports = {
   sendPDFWhatsApp,
   sendTicketsWhatsAppForOrder,
   sendOTPWhatsApp,
   sendTemplateWhatsApp,
-  sendMassWhatsAppByTicketType
+  sendMassWhatsAppByTicketType,
+  sendBroadcastWhatsApp,
+  sendInstallmentApprovedWhatsApp,
+  sendInstallmentReminderWhatsApp
 };
 

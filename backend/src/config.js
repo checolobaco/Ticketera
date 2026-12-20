@@ -50,5 +50,11 @@ module.exports = {
     connectionString:
       process.env.DATABASE_URL ||
       'postgres://postgres:postgres@localhost:5432/ticketdb'
+  },
+  posDb: {
+    connectionString:
+      process.env.POS_DATABASE_URL ||
+      process.env.DATABASE_URL ||
+      'postgres://postgres:postgres@localhost:5432/ticketdb'
   }
 };

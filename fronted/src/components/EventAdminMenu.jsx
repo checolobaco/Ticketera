@@ -5,37 +5,66 @@ import api from '../api'
 const navItems = [
   { key: 'edit', label: 'Evento', to: id => `/admin/events/${id}/edit` },
   { key: 'tickets', label: 'Tickets', to: id => `/admin/events/${id}/ticket-types` },
+  /*{ key: 'layout', label: 'Mapa 2D / Palcos', to: id => `/admin/events/${id}/layout` },*/
   { key: 'payments', label: 'Pagos', to: id => `/admin/events/${id}/payment` },
   { key: 'orders', label: 'Aprobar orden', to: id => `/admin/events/${id}/approvedorder` },
   { key: 'boxoffice', label: 'Taquilla', to: id => `/admin/events/${id}/boxoffice` },
   { key: 'promotions', label: 'Promociones', to: id => `/admin/events/${id}/promotions` },
-  { key: 'checkin', label: 'Barra / ingreso', to: id => `/admin/events/${id}/checkin` },
+  { key: 'pos', label: 'POS Barra', to: id => `/admin/events/${id}/pos` },
+  { key: 'posterminal', label: 'Terminal Barra', to: id => `/admin/events/${id}/pos/terminal` },
+  { key: 'checkin', label: 'Ingreso Puerta', to: id => `/admin/events/${id}/checkin` },
   { key: 'view', label: 'Ver evento', to: id => `/events/${id}` },
   { key: 'reports', label: 'Reportes', to: id => `/admin/events/${id}/reports` }
 ]
 
 export default function EventAdminMenu({ eventId }) {
+  const user = (() => {
+    try {
+      return JSON.parse(localStorage.getItem('user') || 'null')
+    } catch {
+      return null
+    }
+  })()
+  const isAdmin = user?.role === 'ADMIN'
+
   const [isBoxofficeEnabled, setIsBoxofficeEnabled] = useState(true)
+  const [canShowMenu, setCanShowMenu] = useState(isAdmin)
 
   useEffect(() => {
-    if (!eventId) return
+    if (!eventId || !user) {
+      setCanShowMenu(false)
+      return
+    }
+
+    let cancelled = false
+    setCanShowMenu(isAdmin)
+
     async function checkEvent() {
       try {
         const res = await api.get(`/api/events/${eventId}`)
+        if (cancelled) return
         if (res.data && res.data.is_boxoffice_enabled !== undefined) {
           setIsBoxofficeEnabled(res.data.is_boxoffice_enabled)
         }
+        const isOwner = Boolean(
+          res.data?.created_by_user_id &&
+          Number(res.data.created_by_user_id) === Number(user.id)
+        )
+        setCanShowMenu(isAdmin || isOwner)
       } catch (err) {
+        if (cancelled) return
         console.error('Error fetching event boxoffice status:', err)
+        if (!isAdmin) setCanShowMenu(false)
       }
     }
     checkEvent()
-  }, [eventId])
 
-  if (!eventId) return null
+    return () => {
+      cancelled = true
+    }
+  }, [eventId, user?.id, isAdmin])
 
-  const user = JSON.parse(localStorage.getItem('user') || 'null')
-  const isAdmin = user?.role === 'ADMIN'
+  if (!eventId || !user || !canShowMenu) return null
 
   return (
     <div
@@ -67,7 +96,7 @@ export default function EventAdminMenu({ eventId }) {
               }
             }}
             className={({ isActive }) => (isActive && !isDisabled ? 'btn-primary' : 'btn-outline')}
-            style={{ 
+            style={{
               flexShrink: 0,
               whiteSpace: 'nowrap',
               padding: '8px 14px',

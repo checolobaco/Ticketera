@@ -67,9 +67,12 @@ export default function LoginPage({ setUser, onLoginSuccess }) {
             { timeout: 30000 }
           )
 
-          const { token, user } = res.data
+          const { token, refreshToken, user } = res.data
 
           localStorage.setItem('token', token)
+          if (refreshToken) {
+            localStorage.setItem('refreshToken', refreshToken)
+          }
           localStorage.setItem('user', JSON.stringify(user))
 
           setUser?.(user)
@@ -110,7 +113,12 @@ export default function LoginPage({ setUser, onLoginSuccess }) {
             return
           }
 
-          if (user.role === 'ADMIN' || user.role === 'STAFF') {
+          if (user.role === 'BAR_STAFF') {
+            navigate('/bar-terminal', { replace: true })
+            return
+          }
+
+          if (user.role === 'ADMIN' || user.role === 'STAFF' || user.role === 'SUPERVISOR') {
             navigate('/admin', { replace: true })
             return
           }

@@ -1145,6 +1145,48 @@
               "path": ["api", "whatsapp", "send-order-tickets"]
             }
           }
+        },
+        {
+          "name": "Difusión Masiva - Lista de Teléfonos (Broadcast)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"templateName\": \"promo_rafa_barrios_tulua\",\n  \"templateLanguage\": \"es\",\n  \"phoneNumbers\": [\n    \"3001234567\",\n    \"3109876543\",\n    \"573123456789\"\n  ],\n  \"headerImageUrl\": \"https://images.unsplash.com/photo-1470225620780-dba8ba36b745\",\n  \"dryRun\": false\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/whatsapp/send-broadcast",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "whatsapp", "send-broadcast"]
+            }
+          }
+        },
+        {
+          "name": "Difusión Masiva - Todos los Compradores BD",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"templateName\": \"promo_rafa_barrios_tulua\",\n  \"fromDatabase\": true,\n  \"eventId\": 1,\n  \"dryRun\": false\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/whatsapp/send-broadcast",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "whatsapp", "send-broadcast"]
+            }
+          }
         }
       ]
     }

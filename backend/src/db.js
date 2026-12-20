@@ -1,5 +1,20 @@
-const { Pool } = require('pg');
+const { Pool, types } = require('pg');
 const { db } = require('./config');
+
+// OID 1114 = timestamp without time zone.
+// PostgreSQL guarda estas columnas en hora Colombia ('America/Bogota', -05:00).
+// Parsearlas siempre con offset -05:00 evita el desfase de 5h en servidores UTC (Railway).
+types.setTypeParser(1114, (val) => {
+  if (!val) return null;
+  const s = String(val).trim();
+  if (!s) return null;
+  if (/Z|[+-]\d{2}:?\d{2}$/i.test(s)) {
+    const d = new Date(s);
+    return Number.isNaN(d.getTime()) ? val : d;
+  }
+  const d = new Date(s.replace(' ', 'T') + '-05:00');
+  return Number.isNaN(d.getTime()) ? val : d;
+});
 
 const pool = new Pool({
   connectionString: db.connectionString

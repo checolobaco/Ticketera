@@ -30,8 +30,24 @@ function computeTicketState(ticket) {
 function toLocalDatetimeInput(value) {
   if (!value) return ''
   const d = new Date(value)
-  const pad = n => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
+  if (Number.isNaN(d.getTime())) return ''
+  const iso = new Intl.DateTimeFormat('sv-SE', {
+    timeZone: 'America/Bogota',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit'
+  }).format(d)
+  return iso.replace(' ', 'T').slice(0, 16)
+}
+
+function formatColombiaDate(value) {
+  if (!value) return '—'
+  const d = new Date(value)
+  if (Number.isNaN(d.getTime())) return '—'
+  return d.toLocaleString('es-CO', { timeZone: 'America/Bogota' })
 }
 
 export default function AdminTicketTypes() {
@@ -54,7 +70,10 @@ export default function AdminTicketTypes() {
     status: 'ACTIVE',
     entry_deadline_time: '',
     lateness_surcharge_fee: '',
-    requires_admin_approval_if_late: false
+    requires_admin_approval_if_late: false,
+    ticket_class: 'INDIVIDUAL',
+    allow_installments: false,
+    min_initial_abono_cents: ''
   }
 
   const [form, setForm] = useState(emptyForm)
@@ -125,7 +144,10 @@ export default function AdminTicketTypes() {
         status: form.status || 'ACTIVE',
         entry_deadline_time: form.entry_deadline_time || null,
         lateness_surcharge_fee: Number(form.lateness_surcharge_fee || 0),
-        requires_admin_approval_if_late: Boolean(form.requires_admin_approval_if_late)
+        requires_admin_approval_if_late: Boolean(form.requires_admin_approval_if_late),
+        ticket_class: form.ticket_class || 'INDIVIDUAL',
+        allow_installments: Boolean(form.allow_installments),
+        min_initial_abono_cents: Number(form.min_initial_abono_cents || 0) * 100
       })
 
       setForm(emptyForm)
@@ -151,7 +173,10 @@ export default function AdminTicketTypes() {
       status: ticket.status || 'ACTIVE',
       entry_deadline_time: ticket.entry_deadline_time || '',
       lateness_surcharge_fee: String(ticket.lateness_surcharge_fee || ''),
-      requires_admin_approval_if_late: Boolean(ticket.requires_admin_approval_if_late)
+      requires_admin_approval_if_late: Boolean(ticket.requires_admin_approval_if_late),
+      ticket_class: ticket.ticket_class || 'INDIVIDUAL',
+      allow_installments: Boolean(ticket.allow_installments),
+      min_initial_abono_cents: String(ticket.min_initial_abono_cents ? ticket.min_initial_abono_cents / 100 : '')
     })
   }
 
@@ -180,7 +205,10 @@ export default function AdminTicketTypes() {
         status: form.status || 'ACTIVE',
         entry_deadline_time: form.entry_deadline_time || null,
         lateness_surcharge_fee: Number(form.lateness_surcharge_fee || 0),
-        requires_admin_approval_if_late: Boolean(form.requires_admin_approval_if_late)
+        requires_admin_approval_if_late: Boolean(form.requires_admin_approval_if_late),
+        ticket_class: form.ticket_class || 'INDIVIDUAL',
+        allow_installments: Boolean(form.allow_installments),
+        min_initial_abono_cents: Number(form.min_initial_abono_cents || 0) * 100
       })
 
       setEditingId(null)
@@ -253,6 +281,42 @@ export default function AdminTicketTypes() {
             onChange={e => setForm({ ...form, entries_per_ticket: e.target.value })}
             required
           />
+
+          <select
+            className="input"
+            value={form.ticket_class}
+            onChange={e => setForm({ ...form, ticket_class: e.target.value })}
+          >
+            <option value="INDIVIDUAL">Clase Individual</option>
+            <option value="GRUPAL">Clase Grupal (Palcos / Mesas)</option>
+          </select>
+
+          <div style={{ background: '#f0f9ff', padding: 16, borderRadius: 8, display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
+              <input
+                type="checkbox"
+                checked={form.allow_installments}
+                onChange={e => setForm({ ...form, allow_installments: e.target.checked })}
+                style={{ width: 18, height: 18, cursor: 'pointer' }}
+              />
+              <span style={{ fontWeight: 600, color: '#0369a1' }}>Permitir venta por abonos / cuotas</span>
+            </label>
+            {form.allow_installments && (
+              <div>
+                <label className="label" style={{ color: '#0c4a6e', fontSize: 13 }}>Monto mínimo del primer abono (Dejar en 0 o vacío para cualquier valor)</label>
+                <input
+                  className="input"
+                  type="number"
+                  min="0"
+                  step="1"
+                  placeholder="Ej: 50000"
+                  value={form.min_initial_abono_cents}
+                  onChange={e => setForm({ ...form, min_initial_abono_cents: e.target.value })}
+                  style={{ borderColor: '#bae6fd' }}
+                />
+              </div>
+            )}
+          </div>
 
           <select
             className="input"
@@ -424,6 +488,42 @@ export default function AdminTicketTypes() {
                   />
                   <select
                     className="input"
+                    value={form.ticket_class}
+                    onChange={e => setForm({ ...form, ticket_class: e.target.value })}
+                  >
+                    <option value="INDIVIDUAL">Clase Individual</option>
+                    <option value="GRUPAL">Clase Grupal (Palcos / Mesas)</option>
+                  </select>
+
+                  <div style={{ background: '#f0f9ff', padding: 16, borderRadius: 8, display: 'flex', flexDirection: 'column', gap: 10 }}>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
+                      <input
+                        type="checkbox"
+                        checked={form.allow_installments}
+                        onChange={e => setForm({ ...form, allow_installments: e.target.checked })}
+                        style={{ width: 18, height: 18, cursor: 'pointer' }}
+                      />
+                      <span style={{ fontWeight: 600, color: '#0369a1' }}>Permitir venta por abonos / cuotas</span>
+                    </label>
+                    {form.allow_installments && (
+                      <div>
+                        <label className="label" style={{ color: '#0c4a6e', fontSize: 13 }}>Monto mínimo del primer abono (Dejar en 0 o vacío para cualquier valor)</label>
+                        <input
+                          className="input"
+                          type="number"
+                          min="0"
+                          step="1"
+                          placeholder="Ej: 50000"
+                          value={form.min_initial_abono_cents}
+                          onChange={e => setForm({ ...form, min_initial_abono_cents: e.target.value })}
+                          style={{ borderColor: '#bae6fd' }}
+                        />
+                      </div>
+                    )}
+                  </div>
+
+                  <select
+                    className="input"
                     value={form.status}
                     onChange={e => setForm({ ...form, status: e.target.value })}
                   >
@@ -547,11 +647,11 @@ export default function AdminTicketTypes() {
                     </div>
 
                     <div style={{ fontSize: 12, color: 'var(--text-soft)', marginTop: 4 }}>
-                      Inicio: {ticket.sales_start_at ? new Date(ticket.sales_start_at).toLocaleString() : '—'}
+                      Inicio: {formatColombiaDate(ticket.sales_start_at)}
                     </div>
 
                     <div style={{ fontSize: 12, color: 'var(--text-soft)', marginTop: 4 }}>
-                      Fin: {ticket.sales_end_at ? new Date(ticket.sales_end_at).toLocaleString() : '—'}
+                      Fin: {formatColombiaDate(ticket.sales_end_at)}
                     </div>
 
                     {ticket.entry_deadline_time && (

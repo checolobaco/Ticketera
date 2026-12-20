@@ -91,7 +91,7 @@ function computeSubtotalCents(typeRows, items) {
 
 // POST /api/checkout/start (CLIENT / INVITADO)
 router.post('/start', optionalAuth, async (req, res) => {
-  const { items, customer, promoCode } = req.body
+  const { items, customer, promoCode, abonoAmountPesos, abonoAmountCents } = req.body
 
   if (!customer?.name || !customer?.email) {
     return res.status(400).json({ error: 'Faltan datos del cliente (name,email)' })
@@ -120,7 +120,9 @@ router.post('/start', optionalAuth, async (req, res) => {
         status,
         sales_start_at,
         sales_end_at,
-        stock_total
+        stock_total,
+        allow_installments,
+        min_initial_abono_cents
       FROM ticket_types
       WHERE id = ANY($1::int[])
       `,
@@ -189,6 +191,30 @@ router.post('/start', optionalAuth, async (req, res) => {
     const totalCents = Math.max(0, subtotalCents - discountCents)
     const totalPesos = Math.round(totalCents / 100)
 
+    let requestedAbonoCents = totalCents
+    if (abonoAmountCents !== undefined && abonoAmountCents !== null && abonoAmountCents !== '') {
+      requestedAbonoCents = Math.round(Number(abonoAmountCents))
+    } else if (abonoAmountPesos !== undefined && abonoAmountPesos !== null && abonoAmountPesos !== '') {
+      requestedAbonoCents = Math.round(Number(abonoAmountPesos) * 100)
+    }
+
+    const isInstallment = Number.isFinite(requestedAbonoCents) && requestedAbonoCents < totalCents
+    if (isInstallment) {
+      const allAllowInstallments = typeRows.every(t => Boolean(t.allow_installments))
+      if (!allAllowInstallments) {
+        throw new Error('INSTALLMENTS_NOT_ALLOWED')
+      }
+      const minInitialCents = Math.max(
+        0,
+        ...typeRows.map(t => Number(t.min_initial_abono_cents || 0))
+      )
+      if (!Number.isFinite(requestedAbonoCents) || requestedAbonoCents <= 0 || requestedAbonoCents < minInitialCents) {
+        throw new Error('INVALID_ABONO_AMOUNT')
+      }
+    }
+
+    const chargeCents = isInstallment ? requestedAbonoCents : totalCents
+
     const reference = `CT-${Date.now()}-${String(userId).padStart(4, '0')}`
     const currency = 'COP'
 
@@ -215,14 +241,19 @@ router.post('/start', optionalAuth, async (req, res) => {
         promo_code_id,
         promo_code,
         promo_discount_cents,
-        is_guest_checkout
+        is_guest_checkout,
+        is_installment_payment,
+        total_paid_cents,
+        remaining_balance_cents,
+        installment_status
       )   VALUES (
         $1, 'PENDING',
         $2, $3, $1,
         'WOMPI', now(), $4, 'PENDING',
-        $2, 'COP',
+        $13, 'COP',
         $5, $6, $7, $8,
-        $9, $10, $11, $12
+        $9, $10, $11, $12,
+        $14, 0, $15, $16
       )
       RETURNING *`,
       [
@@ -237,7 +268,11 @@ router.post('/start', optionalAuth, async (req, res) => {
         promo.promoId || null,
         promo.normalizedCode || null,
         discountCents,
-        isNewGuest
+        isNewGuest,
+        chargeCents,
+        isInstallment,
+        isInstallment ? totalCents : 0,
+        isInstallment ? 'IN_PROGRESS' : 'COMPLETED'
       ]
     );
 
@@ -290,7 +325,7 @@ router.post('/start', optionalAuth, async (req, res) => {
 
     const signature = integritySig({
       reference,
-      amountInCents: totalCents,
+      amountInCents: chargeCents,
       currency,
       secret
     })
@@ -298,6 +333,7 @@ router.post('/start', optionalAuth, async (req, res) => {
     return res.json({
       orderId: order.id,
       eventId,
+      isInstallment,
       promo: {
         code: promo.normalizedCode || null,
         discountCents,
@@ -307,7 +343,7 @@ router.post('/start', optionalAuth, async (req, res) => {
       checkout: {
         publicKey,
         currency,
-        amountInCents: totalCents,
+        amountInCents: chargeCents,
         reference,
         signature,
         redirectUrl,
@@ -321,6 +357,8 @@ router.post('/start', optionalAuth, async (req, res) => {
       'TICKET_TYPE_NOT_FOUND',
       'INVALID_QUANTITY',
       'MULTI_EVENT_CHECKOUT_NOT_ALLOWED',
+      'INSTALLMENTS_NOT_ALLOWED',
+      'INVALID_ABONO_AMOUNT',
       'PROMO_CODE_NOT_FOUND',
       'PROMO_CODE_INACTIVE',
       'PROMO_CODE_NOT_STARTED',
@@ -424,3 +462,5 @@ router.post('/promo-preview', auth(['CLIENT', 'ADMIN']), async (req, res) => {
 })
 
 module.exports = router
+module.exports.getEventWompiConfig = getEventWompiConfig
+module.exports.integritySig = integritySig

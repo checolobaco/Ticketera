@@ -142,10 +142,13 @@ app.use('/api/tickets', ticketRoutes);
 app.use('/api/validate-ticket', validateRoutes);
 app.use('/api/checkout', require('./routes/checkout'));
 app.use('/api/reports', reportsRoutes);
+app.use('/api/palcos', require('./routes/palcos'));
 app.use('/api/events', eventPromoCodeRoutes);
 app.use('/api/whatsapp', whatsappRoutes);
 app.use('/api/support', require('./routes/support'));
 app.use('/api/quotes', require('./routes/quotes'));
+app.use('/api/pos', require('./routes/pos'));
+app.use('/api/users', require('./routes/users'));
 
 // ── T3: Real Healthcheck (Verifica conexión a la base de datos PostgreSQL) ──
 app.get('/api/health', async (req, res) => {

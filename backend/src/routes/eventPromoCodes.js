@@ -33,6 +33,20 @@ async function ensureEventManageAccess(req, eventId) {
   return event
 }
 
+function normalizeColombiaTimestamp(val) {
+  if (!val) return null
+  const str = String(val).trim()
+  if (!str) return null
+  if (/Z|[+-]\d{2}:?\d{2}$/i.test(str)) {
+    return str
+  }
+  const m = str.match(/^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})(?::(\d{2}))?/)
+  if (m) {
+    return `${m[1]}T${m[2]}:${m[3] || '00'}-05:00`
+  }
+  return str.replace(' ', 'T') + '-05:00'
+}
+
 function normalizePromoPayload(body = {}) {
   const discountType = String(body.discount_type || '').trim().toUpperCase()
   const code = String(body.code || '').trim().toUpperCase()
@@ -56,8 +70,8 @@ function normalizePromoPayload(body = {}) {
       body.min_order_cents === '' || body.min_order_cents == null
         ? 0
         : Number(body.min_order_cents),
-    starts_at: body.starts_at || null,
-    ends_at: body.ends_at || null,
+    starts_at: normalizeColombiaTimestamp(body.starts_at),
+    ends_at: normalizeColombiaTimestamp(body.ends_at),
     max_uses:
       body.max_uses === '' || body.max_uses == null
         ? null

@@ -36,6 +36,23 @@ export default function MyTicketsPage() {
   const [otpMessage, setOtpMessage] = useState('')
   const [otpError, setOtpError] = useState('')
 
+  // Panel de Abonos del Cliente
+  const [activeTab, setActiveTab] = useState('tickets') // 'tickets' | 'abonos'
+  const [installmentOrders, setInstallmentOrders] = useState([])
+  const [abonoAmounts, setAbonoAmounts] = useState({})
+  const [abonoFiles, setAbonoFiles] = useState({})
+  const [abonoBusyOrderId, setAbonoBusyOrderId] = useState(null)
+
+  const loadInstallmentOrders = async (tokenOverride = null) => {
+    try {
+      const cfg = tokenOverride ? { headers: { Authorization: `Bearer ${tokenOverride}` } } : undefined
+      const res = await api.get('/api/palcos/my-installments', cfg)
+      setInstallmentOrders(Array.isArray(res.data) ? res.data : [])
+    } catch (e) {
+      console.error('Error cargando abonos:', e)
+    }
+  }
+
   const handleRequestOtp = async (e) => {
     e?.preventDefault()
     setOtpError('')
@@ -76,6 +93,7 @@ export default function MyTicketsPage() {
             headers: { Authorization: `Bearer ${res.data.token}` }
           })
           setResults(ticketsRes.data || [])
+          await loadInstallmentOrders(res.data.token)
         } catch (tErr) {
           console.error('Error cargando tickets post-OTP:', tErr)
         } finally {
@@ -100,19 +118,20 @@ export default function MyTicketsPage() {
 
   useEffect(() => {
     if (!currentUser || (currentUser.role === 'ADMIN' || currentUser.role === 'STAFF')) return
-    ;(async () => {
-      setLoading(true)
-      setError(null)
-      try {
-        const res = await api.get('/api/tickets/my')
-        setResults(res.data || [])
-      } catch (e) {
-        console.error(e)
-        setError('No se pudieron cargar tus tickets')
-      } finally {
-        setLoading(false)
-      }
-    })()
+      ; (async () => {
+        setLoading(true)
+        setError(null)
+        try {
+          const res = await api.get('/api/tickets/my')
+          setResults(res.data || [])
+          await loadInstallmentOrders()
+        } catch (e) {
+          console.error(e)
+          setError('No se pudieron cargar tus tickets')
+        } finally {
+          setLoading(false)
+        }
+      })()
   }, [currentUser])
 
   const handleSearch = async () => {
@@ -383,7 +402,7 @@ export default function MyTicketsPage() {
 
       alert(
         'Tu navegador no permite adjuntar la imagen automáticamente en WhatsApp. ' +
-          'Se enviará sólo el texto y el enlace, y se descargará la imagen para que puedas adjuntarla manualmente.'
+        'Se enviará sólo el texto y el enlace, y se descargará la imagen para que puedas adjuntarla manualmente.'
       )
 
       const waUrl = `https://wa.me/?text=${encodeURIComponent(msgBase)}`
@@ -522,11 +541,212 @@ export default function MyTicketsPage() {
         {loading && <div>Cargando...</div>}
         {error && <div style={{ color: 'red' }}>{error}</div>}
 
+        {isClient && currentUser && (
+          <div style={{ display: 'flex', gap: 10, marginBottom: 16, flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className={activeTab === 'tickets' ? 'btn-primary' : 'btn-outline'}
+              onClick={() => setActiveTab('tickets')}
+            >
+              Mis Tickets ({results.length})
+            </button>
+            <button
+              type="button"
+              className={activeTab === 'abonos' ? 'btn-primary' : 'btn-outline'}
+              onClick={() => setActiveTab('abonos')}
+            >
+              Mis Abonos ({installmentOrders.length})
+            </button>
+          </div>
+        )}
+
+        {isClient && activeTab === 'abonos' && installmentOrders.length === 0 && !loading && (
+          <div style={{ color: '#6b7380', padding: '12px 0' }}>
+            No tienes compras por abonos registradas.
+          </div>
+        )}
+
+        {isClient && activeTab === 'abonos' && installmentOrders.length > 0 && (
+          <div className="stack-md" style={{ marginBottom: 24 }}>
+            <h3 style={{ margin: '8px 0 4px', fontSize: 18 }}>Mis Abonos y Saldos Pendientes</h3>
+            {installmentOrders.map((ord) => {
+              const totalPesos = Math.round(Number(ord.total_cents || 0) / 100)
+              const paidPesos = Math.round(Number(ord.total_paid_cents || 0) / 100)
+              const remainingPesos = Math.round(Number(ord.remaining_balance_cents || 0) / 100)
+              const pct = totalPesos > 0 ? Math.min(100, Math.round((paidPesos / totalPesos) * 100)) : 0
+              const isPendingApproval = ord.status === 'PENDING_APPROVAL'
+              const isCompleted = remainingPesos <= 0 || ord.installment_status === 'COMPLETED'
+              const inputAmount = abonoAmounts[ord.id] ?? String(remainingPesos)
+
+              const handlePayAbonoWompi = async () => {
+                const val = Number(inputAmount)
+                if (!Number.isFinite(val) || val <= 0 || val > remainingPesos) {
+                  return alert(`Ingresa un monto válido entre $1 y $${remainingPesos.toLocaleString('es-CO')} COP`)
+                }
+                try {
+                  setAbonoBusyOrderId(ord.id)
+                  const res = await api.post(`/api/palcos/my-installments/${ord.id}/wompi`, { amountPesos: val })
+                  const c = res.data.checkout
+                  const redirectUrlWithRef = `${c.redirectUrl}?reference=${encodeURIComponent(c.reference)}`
+                  window.location.href =
+                    `https://checkout.wompi.co/p/` +
+                    `?public-key=${encodeURIComponent(c.publicKey)}` +
+                    `&currency=${encodeURIComponent(c.currency)}` +
+                    `&amount-in-cents=${encodeURIComponent(c.amountInCents)}` +
+                    `&reference=${encodeURIComponent(c.reference)}` +
+                    `&signature:integrity=${encodeURIComponent(c.signature)}` +
+                    `&redirect-url=${encodeURIComponent(redirectUrlWithRef)}`
+                } catch (err) {
+                  alert(err?.response?.data?.error || 'Error iniciando pago con Wompi')
+                } finally {
+                  setAbonoBusyOrderId(null)
+                }
+              }
+
+              const handleUploadAbonoReceipt = async () => {
+                const val = Number(inputAmount)
+                const file = abonoFiles[ord.id]
+                if (!Number.isFinite(val) || val <= 0 || val > remainingPesos) {
+                  return alert(`Ingresa un monto válido entre $1 y $${remainingPesos.toLocaleString('es-CO')} COP`)
+                }
+                if (!file) return alert('Selecciona la imagen o PDF del comprobante')
+
+                try {
+                  setAbonoBusyOrderId(ord.id)
+                  const formData = new FormData()
+                  formData.append('receipt', file)
+                  formData.append('amountPesos', String(val))
+                  await api.post(`/api/palcos/my-installments/${ord.id}/receipt`, formData, {
+                    headers: { 'Content-Type': 'multipart/form-data' }
+                  })
+                  alert('✅ Comprobante de abono enviado. Queda pendiente de aprobación del organizador.')
+                  setAbonoFiles(prev => ({ ...prev, [ord.id]: null }))
+                  await loadInstallmentOrders()
+                } catch (err) {
+                  alert(err?.response?.data?.error || 'Error subiendo comprobante de abono')
+                } finally {
+                  setAbonoBusyOrderId(null)
+                }
+              }
+
+              return (
+                <div key={ord.id} className="ticket-card" style={{ borderLeft: `4px solid ${isCompleted ? '#10b981' : '#f59e0b'}` }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                    <div>
+                      <div style={{ fontWeight: 700, fontSize: 16 }}>{ord.event_name}</div>
+                      <div style={{ fontSize: 13, color: '#64748b' }}>
+                        Orden #{ord.id} • {ord.ticket_details || 'Reserva'}
+                      </div>
+                    </div>
+                    <span className="badge" style={{
+                      background: isCompleted ? '#dcfce7' : isPendingApproval ? '#dbeafe' : '#fef3c7',
+                      color: isCompleted ? '#166534' : isPendingApproval ? '#1e40af' : '#92400e'
+                    }}>
+                      {isCompleted ? 'PAGADO 100%' : isPendingApproval ? 'COMPROBANTE EN REVISIÓN' : 'SALDO PENDIENTE'}
+                    </span>
+                  </div>
+
+                  <div style={{ marginTop: 12, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: 8, fontSize: 13 }}>
+                    <div>Total: <strong>${totalPesos.toLocaleString('es-CO')}</strong></div>
+                    <div>Abonado: <strong style={{ color: '#059669' }}>${paidPesos.toLocaleString('es-CO')}</strong></div>
+                    <div>Pendiente: <strong style={{ color: '#dc2626' }}>${remainingPesos.toLocaleString('es-CO')}</strong></div>
+                  </div>
+
+                  <div style={{ marginTop: 8, height: 8, background: '#e2e8f0', borderRadius: 999, overflow: 'hidden' }}>
+                    <div style={{ width: `${pct}%`, height: '100%', background: isCompleted ? '#10b981' : '#2563eb' }} />
+                  </div>
+
+                  {Array.isArray(ord.installments) && ord.installments.length > 0 && (
+                    <div style={{ marginTop: 10, fontSize: 12, color: '#475569' }}>
+                      <strong>Abonos aprobados:</strong>{' '}
+                      {ord.installments.map(ins => `$${Math.round(Number(ins.amount_cents || 0) / 100).toLocaleString('es-CO')} (${ins.payment_method})`).join(' • ')}
+                    </div>
+                  )}
+
+                  {isCompleted && (
+                    <div style={{ marginTop: 12 }}>
+                      <button
+                        type="button"
+                        className="btn-primary"
+                        onClick={async () => {
+                          try {
+                            const tRes = await api.get('/api/tickets/my')
+                            setResults(tRes.data || [])
+                          } catch {}
+                          setActiveTab('tickets')
+                        }}
+                      >
+                        🎫 Ver mis tickets con QR
+                      </button>
+                    </div>
+                  )}
+
+                  {!isCompleted && !isPendingApproval && (
+                    <div style={{ marginTop: 14, paddingTop: 12, borderTop: '1px solid #e2e8f0', display: 'grid', gap: 10 }}>
+                      <div>
+                        <label style={{ fontSize: 13, fontWeight: 600, display: 'block', marginBottom: 4 }}>
+                          Valor a abonar ahora (COP)
+                        </label>
+                        <input
+                          type="number"
+                          min={1}
+                          max={remainingPesos}
+                          value={inputAmount}
+                          onChange={e => setAbonoAmounts(prev => ({ ...prev, [ord.id]: e.target.value }))}
+                          style={{ width: '100%', maxWidth: 220, padding: '8px 10px', borderRadius: 8, border: '1px solid #cbd5e1' }}
+                        />
+                      </div>
+
+                      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                        {ord.payment_config?.enable_wompi && (
+                          <button
+                            className="btn-primary"
+                            disabled={abonoBusyOrderId === ord.id}
+                            onClick={handlePayAbonoWompi}
+                          >
+                            {abonoBusyOrderId === ord.id ? 'Procesando...' : '💳 Abonar con Wompi'}
+                          </button>
+                        )}
+
+                        {ord.payment_config?.enable_receipt && (
+                          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                            <input
+                              type="file"
+                              accept="image/*,.pdf"
+                              onChange={e => setAbonoFiles(prev => ({ ...prev, [ord.id]: e.target.files?.[0] || null }))}
+                              style={{ fontSize: 12 }}
+                            />
+                            <button
+                              className="btn-primary"
+                              style={{ background: '#0f172a', borderColor: '#0f172a' }}
+                              disabled={abonoBusyOrderId === ord.id}
+                              onClick={handleUploadAbonoReceipt}
+                            >
+                              {abonoBusyOrderId === ord.id ? 'Subiendo...' : '🧾 Subir comprobante de abono'}
+                            </button>
+                          </div>
+                        )}
+                      </div>
+
+                      {ord.payment_config?.enable_receipt && (ord.payment_config?.bank_account || ord.payment_config?.bank_account_2) && (
+                        <div style={{ fontSize: 12, color: '#475569', background: '#f8fafc', padding: 8, borderRadius: 8 }}>
+                          <strong>Cuentas para transferencia:</strong>{' '}
+                          {[ord.payment_config.bank_account, ord.payment_config.bank_account_2].filter(Boolean).join(' / ')}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+        )}
+
         {!isClient && !loading && !error && results.length === 0 && query.trim().length >= 2 && (
           <div style={{ color: '#6b7380' }}>No se encontraron tickets con ese dato.</div>
         )}
 
-        {results.length > 0 && (
+        {(!isClient || activeTab === 'tickets') && results.length > 0 && (
           <div className="stack-md">
             {results.map((t) => (
               <div key={t.id} className="ticket-card">
@@ -609,7 +829,7 @@ export default function MyTicketsPage() {
                         objectFit: 'contain'
                       }}
                     />
-                  </div> 
+                  </div>
                 </div>
 
                 <div className="stack-md" style={{ marginTop: 14 }}>
@@ -620,19 +840,19 @@ export default function MyTicketsPage() {
                       </button>
 
                       {import.meta.env.VITE_ENABLE_GOOGLE_WALLET === 'true' && (
-                        <button 
-                          className="btn-primary" 
-                          style={{ backgroundColor: '#111827', borderColor: '#111827' }} 
+                        <button
+                          className="btn-primary"
+                          style={{ backgroundColor: '#111827', borderColor: '#111827' }}
                           onClick={() => window.open(`${import.meta.env.VITE_API_URL || 'https://api.cloud-tickets.com'}/api/tickets/${t.id}/wallet`, '_blank')}
                         >
-							Google Wallet
+                          Google Wallet
                         </button>
                       )}
 
                       {/* Google Wallet inhabilitado temporalmente */}
 
-                      <button 
-                        className="btn-primary" 
+                      <button
+                        className="btn-primary"
                         style={{ backgroundColor: '#25D366', borderColor: '#25D366' }}
                         onClick={() => openWhatsappDrawer(t)}
                       >

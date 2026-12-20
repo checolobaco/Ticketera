@@ -514,5 +514,26 @@ html, body {
   border-radius: 999px;
 }
 
+/* Modo Terminal POS Kiosco Fullscreen para Móviles y Tablets */
+.app-shell.pos-terminal-mode {
+  padding: 0 !important;
+  margin: 0 !important;
+  height: 100vh !important;
+  max-height: 100dvh !important;
+  overflow: hidden !important;
+  background: #0f172a !important;
+}
+.app-shell.pos-terminal-mode .app-main {
+  padding: 0 !important;
+  margin: 0 !important;
+  height: 100% !important;
+}
+.app-shell.pos-terminal-mode .app-main-inner {
+  padding: 0 !important;
+  margin: 0 !important;
+  max-width: 100% !important;
+  height: 100% !important;
+}
+
 
 

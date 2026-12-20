@@ -29,7 +29,7 @@ function formatDate(value) {
   if (!value) return '-'
   const d = new Date(value)
   if (Number.isNaN(d.getTime())) return '-'
-  return d.toLocaleString()
+  return d.toLocaleString('es-CO', { timeZone: 'America/Bogota' })
 }
 
 export default function PublicEventPage() {
@@ -206,8 +206,8 @@ export default function PublicEventPage() {
           <h1 style={{ margin: 0 }}>{event.name}</h1>
 
           <div style={{ marginTop: 8, color: '#666' }}>
-            <div><strong>Inicio:</strong> {new Date(event.start_datetime).toLocaleDateString()}</div>
-            <div><strong>Fin:</strong> {new Date(event.end_datetime).toLocaleDateString()}</div>
+            <div><strong>Inicio:</strong> {event.start_datetime ? new Date(event.start_datetime).toLocaleDateString('es-CO', { timeZone: 'America/Bogota' }) : '—'}</div>
+            <div><strong>Fin:</strong> {event.end_datetime ? new Date(event.end_datetime).toLocaleDateString('es-CO', { timeZone: 'America/Bogota' }) : '—'}</div>
             {/* <div><strong>Inicio:</strong> {formatDate(event.start_datetime)}</div>*/}
             {/*<div><strong>Fin:</strong> {formatDate(event.end_datetime)}</div> */}
           </div>

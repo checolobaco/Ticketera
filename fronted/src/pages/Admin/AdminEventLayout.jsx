@@ -29,8 +29,8 @@ export default function AdminEventNew() {
       await api.post('/api/events', {
         name: form.name,
         description: form.description || null,
-        start_datetime: new Date(form.start_datetime).toISOString(),
-        end_datetime: form.end_datetime ? new Date(form.end_datetime).toISOString() : null
+        start_datetime: form.start_datetime,
+        end_datetime: form.end_datetime || null
       })
       navigate('/admin', { replace: true })
     } catch (err) {

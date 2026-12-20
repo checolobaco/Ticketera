@@ -65,8 +65,8 @@ export default function AdminEventNew() {
       const createRes = await api.post('/api/events', {
         name: form.name,
         description: form.description || null,
-        start_datetime: new Date(form.start_datetime).toISOString(),
-        end_datetime: form.end_datetime ? new Date(form.end_datetime).toISOString() : null,
+        start_datetime: form.start_datetime,
+        end_datetime: form.end_datetime || null,
         image_url: form.image_url || null,
         ticket_image_url: form.ticket_image_url || null,
         cover_image_url: form.cover_image_url || null,

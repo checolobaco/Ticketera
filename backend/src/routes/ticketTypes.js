@@ -2,6 +2,17 @@ const express = require('express');
 const router = express.Router();
 const db = require('../db');
 const auth = require('../middleware/auth');
+const { checkEventAccess } = require('../services/eventAccessService');
+
+function normalizeColombiaTimestamp(val) {
+  if (!val) return null;
+  const str = String(val).trim();
+  if (!str) return null;
+  if (/Z|[+-]\d{2}:?\d{2}$/i.test(str)) {
+    return str;
+  }
+  return str.replace(' ', 'T') + '-05:00';
+}
 
 // GET /api/ticket-types?eventId=1
 router.get('/', async (req, res) => {
@@ -40,10 +51,18 @@ router.post('/', auth(['ADMIN', 'STAFF']), async (req, res) => {
     status,
     entry_deadline_time,
     lateness_surcharge_fee,
-    requires_admin_approval_if_late
+    requires_admin_approval_if_late,
+    ticket_class,
+    allow_installments,
+    min_initial_abono_cents
   } = req.body;
 
   try {
+    const access = await checkEventAccess(req.user, event_id, 'can_manage_ticket_types');
+    if (!access.ok) {
+      return res.status(access.status).json({ error: access.error });
+    }
+
     const entriesPerTicket = Number(entries_per_ticket ?? 1);
 
     if (!Number.isInteger(entriesPerTicket) || entriesPerTicket < 1) {
@@ -63,9 +82,12 @@ router.post('/', auth(['ADMIN', 'STAFF']), async (req, res) => {
         status,
         entry_deadline_time,
         lateness_surcharge_fee,
-        requires_admin_approval_if_late
+        requires_admin_approval_if_late,
+        ticket_class,
+        allow_installments,
+        min_initial_abono_cents
       )
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
       RETURNING *`,
       [
         Number(event_id),
@@ -74,12 +96,15 @@ router.post('/', auth(['ADMIN', 'STAFF']), async (req, res) => {
         Number(price_pesos || 0),
         Number(stock_total || 0),
         entriesPerTicket,
-        sales_start_at || null,
-        sales_end_at || null,
+        normalizeColombiaTimestamp(sales_start_at),
+        normalizeColombiaTimestamp(sales_end_at),
         status || 'ACTIVE',
         entry_deadline_time || null,
         Number(lateness_surcharge_fee || 0),
-        Boolean(requires_admin_approval_if_late)
+        Boolean(requires_admin_approval_if_late),
+        ticket_class || 'INDIVIDUAL',
+        Boolean(allow_installments),
+        Number(min_initial_abono_cents || 0)
       ]
     );
 
@@ -103,10 +128,24 @@ router.patch('/:id', auth(['ADMIN', 'STAFF']), async (req, res) => {
     status,
     entry_deadline_time,
     lateness_surcharge_fee,
-    requires_admin_approval_if_late
+    requires_admin_approval_if_late,
+    ticket_class,
+    allow_installments,
+    min_initial_abono_cents
   } = req.body;
 
   try {
+    const { rows: ttRows } = await db.query(
+      `SELECT event_id FROM ticket_types WHERE id = $1 LIMIT 1`,
+      [id]
+    );
+    if (!ttRows.length) return res.sendStatus(404);
+
+    const access = await checkEventAccess(req.user, ttRows[0].event_id, 'can_manage_ticket_types');
+    if (!access.ok) {
+      return res.status(access.status).json({ error: access.error });
+    }
+
     const entriesPerTicket = Number(entries_per_ticket ?? 1);
 
     if (!Number.isInteger(entriesPerTicket) || entriesPerTicket < 1) {
@@ -127,8 +166,11 @@ router.patch('/:id', auth(['ADMIN', 'STAFF']), async (req, res) => {
          entry_deadline_time = $9,
          lateness_surcharge_fee = $10,
          requires_admin_approval_if_late = $11,
+         ticket_class = $12,
+         allow_installments = $13,
+         min_initial_abono_cents = $14,
          updated_at = now()
-       WHERE id = $12
+       WHERE id = $15
        RETURNING *`,
       [
         name,
@@ -136,12 +178,15 @@ router.patch('/:id', auth(['ADMIN', 'STAFF']), async (req, res) => {
         Number(price_pesos || 0),
         Number(stock_total || 0),
         entriesPerTicket,
-        sales_start_at || null,
-        sales_end_at || null,
+        normalizeColombiaTimestamp(sales_start_at),
+        normalizeColombiaTimestamp(sales_end_at),
         status || 'ACTIVE',
         entry_deadline_time || null,
         Number(lateness_surcharge_fee || 0),
         Boolean(requires_admin_approval_if_late),
+        ticket_class || 'INDIVIDUAL',
+        Boolean(allow_installments),
+        Number(min_initial_abono_cents || 0),
         id
       ]
     );

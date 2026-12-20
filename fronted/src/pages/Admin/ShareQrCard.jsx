@@ -17,8 +17,12 @@ export default function ShareQrCard({
 
   const formattedDate = useMemo(() => {
     if (!startDate) return ''
-    const d = new Date(startDate)
+    const raw = String(startDate).trim()
+    const normalized = /Z|[+-]\d{2}:?\d{2}$/i.test(raw) ? raw : `${raw.replace(' ', 'T')}-05:00`
+    const d = new Date(normalized)
+    if (Number.isNaN(d.getTime())) return ''
     return d.toLocaleDateString('es-CO', {
+      timeZone: 'America/Bogota',
       weekday: 'short',
       day: '2-digit',
       month: 'short',

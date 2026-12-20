@@ -542,21 +542,6 @@ export default function LandingPage() {
                         🎉 {ev.name}
                       </div>
                     )}
-
-                    <div style={{
-                      position: 'absolute',
-                      top: 12,
-                      right: 12,
-                      background: 'rgba(16, 185, 129, 0.9)',
-                      color: '#FFF',
-                      padding: '4px 10px',
-                      borderRadius: 12,
-                      fontSize: 12,
-                      fontWeight: 'bold',
-                      backdropFilter: 'blur(4px)'
-                    }}>
-                      Vigente
-                    </div>
                   </div>
 
                   {/* Información del evento */}
@@ -572,7 +557,7 @@ export default function LandingPage() {
                       <div style={{ fontSize: 13, color: '#475569', marginBottom: 16 }}>
                         {ev.start_datetime && (
                           <div style={{ marginBottom: 4 }}>
-                            📅 <strong>Fecha:</strong> {new Date(ev.start_datetime).toLocaleDateString('es-CO', { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' })}
+                            📅 <strong>Fecha:</strong> {new Date(ev.start_datetime).toLocaleDateString('es-CO', { timeZone: 'America/Bogota', weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' })}
                           </div>
                         )}
                       </div>

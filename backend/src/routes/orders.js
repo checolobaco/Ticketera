@@ -8,7 +8,7 @@ const { findOrCreateGuestUser } = require('./auth');
 const { signTicketPayload } = require('../services/cryptoService');
 const { v4: uuidv4 } = require('uuid');
 const axios = require('axios');
-const { sendTicketsEmailForOrder, sendAdminNotification, sendOrderCancelledEmail, sendReceiptReceivedEmail } = require('../services/emailService');
+const { sendTicketsEmailForOrder, sendAdminNotification, sendOrderCancelledEmail, sendReceiptReceivedEmail, sendInstallmentReceiptEmail } = require('../services/emailService');
 const { createTicketBenefitClaims } = require('../services/promoBenefitsService');
 const { verifyAdminOrderActionToken } = require('../services/adminOrderActionService');
 const { resolvePromoDiscount } = require('../services/promoService');
@@ -16,7 +16,8 @@ const { logAdminAction } = require('../services/auditService');
 const multer = require('multer');
 const { S3Client, PutObjectCommand } = require('@aws-sdk/client-s3');
 const nodeCrypto = require('crypto');
-const { sendTicketsWhatsAppForOrder } = require('../services/whatsappService');
+const { sendTicketsWhatsAppForOrder, sendInstallmentApprovedWhatsApp } = require('../services/whatsappService');
+const { checkEventAccess, getOrderEventId } = require('../services/eventAccessService');
 
 
 
@@ -24,7 +25,10 @@ async function approveOrderWithinTransaction({ client, orderId, approvedByUserId
   const { rows: [order] } = await client.query(
     `SELECT id, status, user_id, created_by_user_id,
             buyer_name, buyer_email, buyer_phone, buyer_cc,
-            promo_code_id
+            promo_code_id,
+            is_installment_payment, total_cents, payment_amount_cents,
+            total_paid_cents, remaining_balance_cents, installment_status,
+            payment_receipt_url, payment_provider
        FROM orders
       WHERE id = $1
       FOR UPDATE`,
@@ -39,6 +43,73 @@ async function approveOrderWithinTransaction({ client, orderId, approvedByUserId
 
   if (order.status !== 'PENDING_APPROVAL') {
     throw new Error(`No se puede aprobar en status=${order.status}`);
+  }
+
+  if (order.is_installment_payment && !(order.installment_status === 'COMPLETED' && Number(order.remaining_balance_cents) <= 0)) {
+    const abonoCents = Number(order.payment_amount_cents || order.total_cents || 0);
+    const newPaidCents = Number(order.total_paid_cents || 0) + abonoCents;
+    const newBalanceCents = Math.max(0, Number(order.total_cents || 0) - newPaidCents);
+    const paymentMethod = order.payment_provider || 'COMPROBANTE';
+
+    await client.query(
+      `INSERT INTO order_installments (order_id, amount_cents, payment_method, payment_receipt_url, created_by_user_id, status)
+       VALUES ($1, $2, $3, $4, $5, 'APPROVED')`,
+      [orderId, abonoCents, paymentMethod, order.payment_receipt_url || null, approvedByUserId || order.created_by_user_id || null]
+    );
+
+    if (newBalanceCents > 0) {
+      await client.query(
+        `UPDATE orders
+            SET status = 'WAITING_PAYMENT',
+                payment_status = 'PARTIAL',
+                total_paid_cents = $2,
+                remaining_balance_cents = $3,
+                installment_status = 'IN_PROGRESS'
+          WHERE id = $1`,
+        [orderId, newPaidCents, newBalanceCents]
+      );
+
+      await logAdminAction({
+        userId: approvedByUserId,
+        action: 'APPROVE_INSTALLMENT',
+        entityType: 'ORDER',
+        entityId: orderId,
+        details: { abonoCents, newPaidCents, newBalanceCents, buyerEmail: order.buyer_email },
+        client
+      });
+
+      const { rows: evRows } = await client.query(
+        `SELECT e.name
+           FROM order_items oi
+           JOIN ticket_types tt ON tt.id = oi.ticket_type_id
+           JOIN events e ON e.id = tt.event_id
+          WHERE oi.order_id = $1
+          LIMIT 1`,
+        [orderId]
+      );
+
+      return {
+        orderId,
+        alreadyPaid: false,
+        isPartialInstallment: true,
+        abonoCents,
+        remainingBalanceCents: newBalanceCents,
+        buyerEmail: order.buyer_email,
+        buyerPhone: order.buyer_phone,
+        buyerName: order.buyer_name || 'Cliente',
+        eventName: evRows[0]?.name || 'Evento',
+        paymentMethod
+      };
+    }
+
+    await client.query(
+      `UPDATE orders
+          SET total_paid_cents = $2,
+              remaining_balance_cents = 0,
+              installment_status = 'COMPLETED'
+        WHERE id = $1`,
+      [orderId, newPaidCents]
+    );
   }
 
   const reference = `CT-${Date.now()}-${String(order.user_id).padStart(4, '0')}`;
@@ -552,6 +623,8 @@ try {
     }
     if ([
       'MULTI_EVENT_CHECKOUT_NOT_ALLOWED',
+      'INSTALLMENTS_NOT_ALLOWED',
+      'INVALID_ABONO_AMOUNT',
       'PROMO_CODE_NOT_FOUND',
       'PROMO_CODE_INACTIVE',
       'PROMO_CODE_NOT_STARTED',
@@ -705,7 +778,9 @@ router.get('/by-reference', async (req, res) => {
 
   try {
     const { rows } = await db.query(
-      `SELECT id, user_id, status, payment_status, payment_reference, total_cents, total_pesos, created_at
+      `SELECT id, user_id, status, payment_status, payment_reference, total_cents, total_pesos,
+              is_installment_payment, installment_status, total_paid_cents, remaining_balance_cents,
+              created_at
        FROM orders
        WHERE payment_reference = $1
        LIMIT 1`,
@@ -766,7 +841,7 @@ router.post('/:id/resend-email', async (req, res) => {
 });
 
 router.post('/manual-reserve', optionalAuth, async (req, res) => {
-  const { buyer_name, buyer_email, buyer_phone, buyer_cc, items, promoCode } = req.body;
+  const { buyer_name, buyer_email, buyer_phone, buyer_cc, items, promoCode, abonoAmountPesos, abono_amount_pesos, abonoAmountCents, abono_amount_cents } = req.body;
 
   if (!buyer_phone || !buyer_cc || !buyer_email || !Array.isArray(items) || items.length === 0) {
     return res.status(400).json({ error: 'buyer_phone, buyer_cc, buyer_email e items son requeridos' });
@@ -779,7 +854,7 @@ router.post('/manual-reserve', optionalAuth, async (req, res) => {
       const ids = items.map(i => Number(i.ticket_type_id));
 
       const { rows: types } = await client.query(
-        `SELECT id, price_cents, event_id
+        `SELECT id, price_cents, event_id, allow_installments, min_initial_abono_cents
            FROM ticket_types
           WHERE id = ANY($1::int[])`,
         [ids]
@@ -822,12 +897,35 @@ router.post('/manual-reserve', optionalAuth, async (req, res) => {
       const total_cents = Math.max(0, subtotal_cents - discount_cents);
       const total_pesos = Math.round(total_cents / 100); // si manejas centavos; si no, cambia esto.
 
+      const rawAbonoCents = abonoAmountCents ?? abono_amount_cents;
+      const rawAbonoPesos = abonoAmountPesos ?? abono_amount_pesos;
+      let requestedAbonoCents = total_cents;
+      if (rawAbonoCents !== undefined && rawAbonoCents !== null && rawAbonoCents !== '') {
+        requestedAbonoCents = Math.round(Number(rawAbonoCents));
+      } else if (rawAbonoPesos !== undefined && rawAbonoPesos !== null && rawAbonoPesos !== '') {
+        requestedAbonoCents = Math.round(Number(rawAbonoPesos) * 100);
+      }
+
+      const isInstallment = Number.isFinite(requestedAbonoCents) && requestedAbonoCents < total_cents;
+      if (isInstallment) {
+        if (!types.every(t => Boolean(t.allow_installments))) {
+          throw new Error('INSTALLMENTS_NOT_ALLOWED');
+        }
+        const minInitialCents = Math.max(0, ...types.map(t => Number(t.min_initial_abono_cents || 0)));
+        if (!Number.isFinite(requestedAbonoCents) || requestedAbonoCents <= 0 || requestedAbonoCents < minInitialCents) {
+          throw new Error('INVALID_ABONO_AMOUNT');
+        }
+      }
+
+      const payment_amount_cents = isInstallment ? requestedAbonoCents : total_cents;
+
       const { rows: [newOrder] } = await client.query(
         `INSERT INTO orders (status, user_id, created_by_user_id, payment_provider, buyer_name
-        , buyer_email, buyer_phone, buyer_cc, payment_amount_cents,total_cents, total_pesos, payment_currency
-        , promo_code_id, promo_code, promo_discount_cents, is_guest_checkout)
-         VALUES ('WAITING_PAYMENT', $1, $2, 'COMPROBANTE', $3, $4, $5, $6, $7, $8, $9, 'COP', $10, $11, $12, $13)
-         RETURNING id, status, total_cents, total_pesos, created_at`,
+        , buyer_email, buyer_phone, buyer_cc, payment_amount_cents, total_cents, total_pesos, payment_currency
+        , promo_code_id, promo_code, promo_discount_cents, is_guest_checkout
+        , is_installment_payment, total_paid_cents, remaining_balance_cents, installment_status)
+         VALUES ('WAITING_PAYMENT', $1, $2, 'COMPROBANTE', $3, $4, $5, $6, $7, $8, $9, 'COP', $10, $11, $12, $13, $14, 0, $15, $16)
+         RETURNING id, status, total_cents, total_pesos, payment_amount_cents, is_installment_payment, remaining_balance_cents, created_at`,
         [
           userId,
           userId,
@@ -835,13 +933,16 @@ router.post('/manual-reserve', optionalAuth, async (req, res) => {
           buyer_email,
           buyer_phone || null,
           buyer_cc || null,
-          total_cents,
+          payment_amount_cents,
           total_cents,
           total_pesos,
           promo.promoId || null,
           promo.normalizedCode || null,
           discount_cents,
-          isNewGuest
+          isNewGuest,
+          isInstallment,
+          isInstallment ? total_cents : 0,
+          isInstallment ? 'IN_PROGRESS' : 'COMPLETED'
         ]
       );
 
@@ -872,6 +973,8 @@ router.post('/manual-reserve', optionalAuth, async (req, res) => {
   } catch (err) {
     if ([
       'MULTI_EVENT_CHECKOUT_NOT_ALLOWED',
+      'INSTALLMENTS_NOT_ALLOWED',
+      'INVALID_ABONO_AMOUNT',
       'PROMO_CODE_NOT_FOUND',
       'PROMO_CODE_INACTIVE',
       'PROMO_CODE_NOT_STARTED',
@@ -969,6 +1072,8 @@ router.patch('/upload-receipt/:id', optionalAuth, uploadReceipt.single('receipt'
 router.get('/:eventId/pending', auth(['ADMIN','STAFF']), async (req,res)=>{
 
   const { eventId } = req.params
+  const access = await checkEventAccess(req.user, eventId);
+  if (!access.ok) return res.status(access.status).json({ error: access.error });
 
   const result = await db.query(`
   
@@ -1002,6 +1107,8 @@ router.get('/:eventId/pending', auth(['ADMIN','STAFF']), async (req,res)=>{
 router.get('/:eventId', auth(['ADMIN','STAFF']), async (req,res)=>{
 
   const { eventId } = req.params
+  const access = await checkEventAccess(req.user, eventId);
+  if (!access.ok) return res.status(access.status).json({ error: access.error });
 
   const result = await db.query(`
   
@@ -1030,6 +1137,15 @@ router.post('/approve-order/:id', auth(['ADMIN' , 'STAFF']), async (req, res) =>
   const orderId = Number(req.params.id);
 
   try {
+    const orderEventId = await getOrderEventId(orderId);
+    if (!orderEventId) {
+      return res.status(404).json({ error: 'ORDEN_NO_ENCONTRADA' });
+    }
+    const access = await checkEventAccess(req.user, orderEventId);
+    if (!access.ok) {
+      return res.status(access.status).json({ error: access.error });
+    }
+
     const tx = await withTransaction(async (client) => {
       return approveOrderWithinTransaction({
         client,
@@ -1038,7 +1154,35 @@ router.post('/approve-order/:id', auth(['ADMIN' , 'STAFF']), async (req, res) =>
       });
     });
 
-    if (!tx.alreadyPaid) {
+    if (tx.isPartialInstallment) {
+      setImmediate(() => {
+        if (tx.buyerEmail) {
+          sendInstallmentReceiptEmail(
+            tx.buyerEmail,
+            tx.buyerName,
+            tx.eventName,
+            tx.abonoCents,
+            tx.remainingBalanceCents,
+            tx.paymentMethod,
+            orderId
+          ).catch(mailErr => {
+            console.error(`⚠️ Abono de orden ${orderId} aprobado, pero falló el envío de recibo:`, mailErr.message);
+          });
+        }
+        if (tx.buyerPhone) {
+          sendInstallmentApprovedWhatsApp({
+            to: tx.buyerPhone,
+            buyerName: tx.buyerName,
+            eventName: tx.eventName,
+            orderId,
+            amountPaidCents: tx.abonoCents,
+            remainingBalanceCents: tx.remainingBalanceCents
+          }).catch(waErr => {
+            console.error(`⚠️ Abono de orden ${orderId} aprobado, pero falló el WhatsApp:`, waErr.message);
+          });
+        }
+      });
+    } else if (!tx.alreadyPaid) {
       setImmediate(() => {
         sendTicketsEmailForOrder(orderId).catch(mailErr => {
           console.error(`⚠️ Orden ${orderId} aprobada en BD, pero falló el envío de correo:`, mailErr.message);
@@ -1053,8 +1197,9 @@ router.post('/approve-order/:id', auth(['ADMIN' , 'STAFF']), async (req, res) =>
     return res.json({
       ok: true,
       ...tx,
-      emailTriggered: !tx.alreadyPaid,
-      whatsAppTriggered: !tx.alreadyPaid
+      emailTriggered: !tx.alreadyPaid && !tx.isPartialInstallment,
+      whatsAppTriggered: !tx.alreadyPaid && !tx.isPartialInstallment,
+      installmentReceiptTriggered: !!tx.isPartialInstallment
     });
   } catch (err) {
     console.error('Error aprobando orden:', err);
@@ -1133,7 +1278,35 @@ router.post('/email-action/:id', async (req, res) => {
         });
       });
 
-      if (!tx.alreadyPaid) {
+      if (tx.isPartialInstallment) {
+        setImmediate(() => {
+          if (tx.buyerEmail) {
+            sendInstallmentReceiptEmail(
+              tx.buyerEmail,
+              tx.buyerName,
+              tx.eventName,
+              tx.abonoCents,
+              tx.remainingBalanceCents,
+              tx.paymentMethod,
+              orderId
+            ).catch(mailErr => {
+              console.error(`⚠️ Abono ${orderId} aprobado por email token, pero falló el correo:`, mailErr.message);
+            });
+          }
+          if (tx.buyerPhone) {
+            sendInstallmentApprovedWhatsApp({
+              to: tx.buyerPhone,
+              buyerName: tx.buyerName,
+              eventName: tx.eventName,
+              orderId,
+              amountPaidCents: tx.abonoCents,
+              remainingBalanceCents: tx.remainingBalanceCents
+            }).catch(waErr => {
+              console.error(`⚠️ Abono ${orderId} aprobado por email token, pero falló el WhatsApp:`, waErr.message);
+            });
+          }
+        });
+      } else if (!tx.alreadyPaid) {
         setImmediate(() => {
           sendTicketsEmailForOrder(orderId).catch(mailErr => {
             console.error(`⚠️ Orden ${orderId} aprobada por email token, pero falló el envío de correo:`, mailErr.message);
@@ -1149,8 +1322,9 @@ router.post('/email-action/:id', async (req, res) => {
         ok: true,
         action: payload.action,
         ...tx,
-        emailTriggered: !tx.alreadyPaid,
-        whatsAppTriggered: !tx.alreadyPaid
+        emailTriggered: !tx.alreadyPaid && !tx.isPartialInstallment,
+        whatsAppTriggered: !tx.alreadyPaid && !tx.isPartialInstallment,
+        installmentReceiptTriggered: !!tx.isPartialInstallment
       });
     }
 
@@ -1202,6 +1376,15 @@ router.post('/cancel-order/:id', auth(['ADMIN', 'STAFF']), async (req, res) => {
   const orderId = Number(req.params.id);
 
   try {
+    const orderEventId = await getOrderEventId(orderId);
+    if (!orderEventId) {
+      return res.status(404).json({ error: 'ORDEN_NO_ENCONTRADA' });
+    }
+    const access = await checkEventAccess(req.user, orderEventId);
+    if (!access.ok) {
+      return res.status(access.status).json({ error: access.error });
+    }
+
     const tx = await withTransaction(async (client) => {
       return cancelOrderWithinTransaction({ client, orderId });
     });
@@ -1238,7 +1421,7 @@ router.post('/boxoffice', auth(['ADMIN', 'STAFF']), async (req, res) => {
     const result = await withTransaction(async (client) => {
       // 0. Verificar si la Taquilla del evento está habilitada y si el usuario tiene permiso
       const { rows: evRows } = await client.query(
-        `SELECT is_boxoffice_enabled FROM events WHERE id = $1`,
+        `SELECT is_boxoffice_enabled, created_by_user_id FROM events WHERE id = $1`,
         [eventId]
       );
       if (!evRows.length) throw new Error('EVENT_NOT_FOUND');
@@ -1248,7 +1431,10 @@ router.post('/boxoffice', auth(['ADMIN', 'STAFF']), async (req, res) => {
         throw err;
       }
 
-      if (req.user.role !== 'ADMIN') {
+      const isAdmin = req.user.role === 'ADMIN';
+      const isOwner = Number(evRows[0].created_by_user_id) === Number(userId);
+
+      if (!isAdmin && !isOwner) {
         const { rows: staffRows } = await client.query(
           `SELECT can_access_taquilla FROM event_staff WHERE event_id = $1 AND user_id = $2`,
           [eventId, userId]
@@ -1268,6 +1454,11 @@ router.post('/boxoffice', auth(['ADMIN', 'STAFF']), async (req, res) => {
       );
 
       if (types.length !== ids.length) throw new Error('ticket_type_id inválido');
+      if (!isAdmin && !isOwner && types.some(t => Number(t.price_cents) <= 0)) {
+        const err = new Error('Solo el dueño del evento o un administrador puede generar tickets con valor cero.');
+        err.status = 403;
+        throw err;
+      }
       const priceMap = new Map(types.map(t => [t.id, Number(t.price_cents)]));
       const entriesMap = new Map(types.map(t => [t.id, Number(t.entries_per_ticket || 1)]));
 
@@ -1420,3 +1611,5 @@ router.post('/boxoffice', auth(['ADMIN', 'STAFF']), async (req, res) => {
 });
 
 module.exports = router;
+module.exports.approveOrderWithinTransaction = approveOrderWithinTransaction;
+module.exports.uploadReceiptToR2 = uploadReceiptToR2;

@@ -34,6 +34,7 @@ const PUPPETEER_LAUNCH_OPTIONS = {
 function formatDateES(dateStr) {
   try {
     return new Date(dateStr).toLocaleString('es-CO', {
+      timeZone: 'America/Bogota',
       day: '2-digit',
       month: '2-digit',
       year: 'numeric',
@@ -220,10 +221,11 @@ function buildTicketPdfHtml({ order, ticket, qrDataUri, qrLogoUrl }) {
         }
 
         .event-image {
-          width: 100%;
+          width: auto;
           max-width: 100%;
-          height: 220px;
-          object-fit: cover;
+          height: auto;
+          max-height: 250px;
+          object-fit: contain;
           border-radius: 14px;
           display: block;
           border: 1px solid #E5E7EB;
@@ -813,7 +815,12 @@ async function sendAdminNotification({ adminEmails, orderId, receiptUrl }) {
         o.id,
         o.buyer_name,
         o.buyer_email,
-        o.created_at
+        o.created_at,
+        o.is_installment_payment,
+        o.payment_amount_cents,
+        o.total_cents,
+        o.total_paid_cents,
+        o.remaining_balance_cents
      FROM orders o
      WHERE o.id = $1`,
     [orderId]
@@ -856,6 +863,12 @@ async function sendAdminNotification({ adminEmails, orderId, receiptUrl }) {
   const eventName = eventRows[0]?.event_name || 'Evento';
   const ticketDetails = eventRows[0]?.ticket_details || '—';
 
+  const isInstallment = Boolean(order.is_installment_payment);
+  const abonoPesos = Math.round(Number(order.payment_amount_cents || order.total_cents || 0) / 100);
+  const totalOrdenPesos = Math.round(Number(order.total_cents || 0) / 100);
+  const totalPagadoPesos = Math.round(Number(order.total_paid_cents || 0) / 100);
+  const saldoPendientePesos = Math.round(Number(order.remaining_balance_cents ?? order.total_cents ?? 0) / 100);
+
   // 3. Construir correo con estilo parecido a los demás
   const emailHtml = `
     <div style="font-family: Arial, sans-serif; background-color: #f4f7f6; padding: 30px; color: #333;">
@@ -865,18 +878,20 @@ async function sendAdminNotification({ adminEmails, orderId, receiptUrl }) {
         </div>
 
         <div style="padding: 35px;">
-          <h2 style="color: #0f172a; margin-top: 0;">Nuevo comprobante recibido</h2>
+          <h2 style="color: #0f172a; margin-top: 0;">${isInstallment ? '💰 Nuevo abono recibido' : 'Nuevo comprobante recibido'}</h2>
 
           <p style="font-size: 16px; line-height: 1.6;">
-            Se subió un comprobante para la orden <strong>#${order.id}</strong>.
+            ${isInstallment
+              ? `El cliente registró un <strong>abono</strong> para la orden <strong>#${order.id}</strong>. Al aprobarlo se restará de su deuda.`
+              : `Se subió un comprobante para la orden <strong>#${order.id}</strong>.`}
           </p>
 
-          <div style="background-color: #f8fafc; border-left: 4px solid #3b82f6; padding: 20px; margin: 25px 0;">
+          <div style="background-color: #f8fafc; border-left: 4px solid ${isInstallment ? '#f59e0b' : '#3b82f6'}; padding: 20px; margin: 25px 0;">
             <p style="margin: 0; font-weight: bold; font-size: 18px; color: #1e293b;">
               ${eventName}
             </p>
             <p style="margin: 5px 0 0; color: #64748b;">
-              Orden #${order.id}
+              Orden #${order.id} ${isInstallment ? '• Pago por Abonos' : ''}
             </p>
           </div>
 
@@ -884,6 +899,12 @@ async function sendAdminNotification({ adminEmails, orderId, receiptUrl }) {
           <p style="margin: 6px 0;"><strong>Comprador:</strong> ${order.buyer_name || '—'}</p>
           <p style="margin: 6px 0;"><strong>Email:</strong> ${order.buyer_email || '—'}</p>
           <p style="margin: 6px 0;"><strong>Tickets:</strong> ${ticketDetails}</p>
+          ${isInstallment ? `
+            <p style="margin: 6px 0;"><strong>Valor del abono a aprobar:</strong> <span style="color:#059669;font-weight:bold;">$${abonoPesos.toLocaleString('es-CO')} COP</span></p>
+            <p style="margin: 6px 0;"><strong>Total de la orden:</strong> $${totalOrdenPesos.toLocaleString('es-CO')} COP</p>
+            <p style="margin: 6px 0;"><strong>Abonado acumulado:</strong> $${totalPagadoPesos.toLocaleString('es-CO')} COP</p>
+            <p style="margin: 6px 0;"><strong>Saldo pendiente actual:</strong> $${saldoPendientePesos.toLocaleString('es-CO')} COP</p>
+          ` : ''}
           <p style="margin: 6px 0;"><strong>Fecha de creación:</strong> ${order.created_at ? formatDateES(order.created_at) : '—'}</p>
 
           <div style="margin-top: 24px;">
@@ -898,7 +919,7 @@ async function sendAdminNotification({ adminEmails, orderId, receiptUrl }) {
                 href="${approveUrl}"
                 style="display:inline-block;background:#16a34a;color:#ffffff;text-decoration:none;padding:12px 18px;border-radius:8px;font-weight:700;margin-left:12px;"
               >
-                Aprobar orden
+                ${isInstallment ? 'Aprobar abono' : 'Aprobar orden'}
               </a>
             ` : ''}
             ${rejectUrl ? `
@@ -906,7 +927,7 @@ async function sendAdminNotification({ adminEmails, orderId, receiptUrl }) {
                 href="${rejectUrl}"
                 style="display:inline-block;background:#dc2626;color:#ffffff;text-decoration:none;padding:12px 18px;border-radius:8px;font-weight:700;margin-left:12px;"
               >
-                Rechazar orden
+                ${isInstallment ? 'Rechazar abono' : 'Rechazar orden'}
               </a>
             ` : ''}
           </div>
@@ -930,7 +951,9 @@ async function sendAdminNotification({ adminEmails, orderId, receiptUrl }) {
   const { error } = await resend.emails.send({
     from: 'CloudTickets <no-reply@cloud-tickets.info>',
     to: uniqueTo,
-    subject: `🧾 Comprobante subido - Orden #${orderId} - ${eventName}`,
+    subject: isInstallment
+      ? `💰 Abono recibido - Orden #${orderId} - ${eventName}`
+      : `🧾 Comprobante subido - Orden #${orderId} - ${eventName}`,
     html: emailHtml,
   });
 
@@ -1548,6 +1571,54 @@ async function sendGuestInstructionsEmail(name, email, eventName) {
   }
 }
 
+async function sendInstallmentReceiptEmail(email, name, eventName, amountPaidCents, remainingBalanceCents, paymentMethod, orderId) {
+  try {
+    const html = `
+    <!doctype html>
+    <html>
+    <body style="margin:0;background:#F3F4F6;padding:20px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
+      <div style="max-width:600px;margin:0 auto;background:#ffffff;padding:30px;border-radius:12px;box-shadow:0 4px 6px rgba(0,0,0,.05);">
+        <h2 style="color:#111827;margin-top:0;">¡Tu abono ha sido aprobado! ✅</h2>
+        <p style="color:#374151;font-size:16px;line-height:1.5;">
+          Hola, <strong>${clean(name)}</strong> 👋. Confirmamos la aprobación de tu abono para el evento <strong>${clean(eventName)}</strong>, el cual ya fue descontado de tu deuda.
+        </p>
+        
+        <div style="background:#F9FAFB;padding:20px;border-radius:8px;border:1px solid #E5E7EB;margin:24px 0;">
+          <ul style="color:#374151;font-size:15px;line-height:1.6;margin:0;padding-left:20px;">
+            <li style="margin-bottom:8px;"><strong>ID de Orden:</strong> #${orderId}</li>
+            <li style="margin-bottom:8px;"><strong>Monto del Abono:</strong> $${(amountPaidCents / 100).toLocaleString('es-CO')} COP</li>
+            <li style="margin-bottom:8px;"><strong>Método de Pago:</strong> ${paymentMethod}</li>
+            <li style="margin-bottom:0;"><strong>Saldo Pendiente:</strong> $${(remainingBalanceCents / 100).toLocaleString('es-CO')} COP</li>
+          </ul>
+        </div>
+
+        <p style="color:#374151;font-size:14px;line-height:1.5;">
+          Una vez completes el pago total, enviaremos los tickets QR al correo electrónico o podrás visualizarlos en tu cuenta.
+        </p>
+        
+        <div style="background-color: #f1f5f9; padding: 20px; text-align: center; font-size: 12px; color: #94a3b8; margin-top: 30px;">
+          © 2026 CloudTickets. Este es un recibo automático.
+        </div>
+      </div>
+    </body>
+    </html>
+    `;
+
+    const { data, error: resendError } = await resend.emails.send({
+      from: 'CloudTickets <no-reply@cloud-tickets.info>',
+      to: [email],
+      subject: `✅ Recibo de Abono: ${clean(eventName)}`,
+      html,
+    });
+    
+    if (resendError) throw new Error(`Error de Resend: ${resendError.message}`);
+    return { success: true, data };
+  } catch (err) {
+    console.error(`[Email Error] Falló al enviar recibo de abono a ${email}:`, err.message);
+    return { success: false, error: err.message };
+  }
+}
+
 module.exports = {
   sendTicketsEmailForOrder,
   sendGuestInstructionsEmail,
@@ -1559,9 +1630,11 @@ module.exports = {
   sendForgotPasswordEmail,
   sendSupportContactEmail,
   sendOTPEmail,
+  sendInstallmentReceiptEmail,
   buildTicketPdfHtml,
   PUPPETEER_LAUNCH_OPTIONS,
   QR_CENTER_LOGO_URL
 };
+
 
 

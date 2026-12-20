@@ -65,6 +65,9 @@ export default function PurchasePage() {
     cc: currentUser?.cedula || ''
   })
 
+  const [useInstallments, setUseInstallments] = useState(false)
+  const [abonoAmountPesos, setAbonoAmountPesos] = useState('')
+
   const selectedItemsSummary = useMemo(() => {
     return ticketTypes
       .map(ticket => {
@@ -77,11 +80,22 @@ export default function PurchasePage() {
           name: ticket.name,
           quantity,
           unitPrice,
-          lineTotal: unitPrice * quantity
+          lineTotal: unitPrice * quantity,
+          allowInstallments: Boolean(ticket.allow_installments),
+          minInitialAbonoPesos: Math.round(Number(ticket.min_initial_abono_cents || 0) / 100)
         }
       })
       .filter(Boolean)
   }, [ticketTypes, quantities])
+
+  const canUseInstallments = useMemo(() => {
+    return selectedItemsSummary.length > 0 && selectedItemsSummary.every(item => item.allowInstallments)
+  }, [selectedItemsSummary])
+
+  const minInitialAbonoPesos = useMemo(() => {
+    if (!canUseInstallments) return 0
+    return Math.max(0, ...selectedItemsSummary.map(item => item.minInitialAbonoPesos || 0))
+  }, [canUseInstallments, selectedItemsSummary])
 
   const selectedTotalPesos = useMemo(() => {
     return selectedItemsSummary.reduce((acc, item) => acc + Number(item.lineTotal || 0), 0)
@@ -182,6 +196,10 @@ const handleCreateReceiptOrder = async () => {
 
     if (normalizedPromo) {
       reservePayload.promoCode = normalizedPromo
+    }
+
+    if (canUseInstallments && useInstallments && Number(abonoAmountPesos) > 0) {
+      reservePayload.abonoAmountPesos = Number(abonoAmountPesos)
     }
 
     const reserveRes = await api.post('/api/orders/manual-reserve', reservePayload)
@@ -587,6 +605,17 @@ const handleCreateReceiptOrder = async () => {
     const hasTickets = Object.values(quantities).some(qty => qty > 0)
     if (!hasTickets) newErrors.tickets = "Debes seleccionar al menos un ticket"
 
+    if (canUseInstallments && useInstallments) {
+      const abonoNum = Number(abonoAmountPesos)
+      if (!Number.isFinite(abonoNum) || abonoNum <= 0) {
+        newErrors.abono = "Ingresa un monto de abono válido"
+      } else if (minInitialAbonoPesos > 0 && abonoNum < minInitialAbonoPesos) {
+        newErrors.abono = `El abono mínimo inicial es $${formatPrice(minInitialAbonoPesos)}`
+      } else if (abonoNum > previewTotalPesos) {
+        newErrors.abono = `El abono no puede superar el total ($${formatPrice(previewTotalPesos)})`
+      }
+    }
+
     setErrors(newErrors)
     return Object.keys(newErrors).length === 0
   }
@@ -659,6 +688,9 @@ const handleCreateReceiptOrder = async () => {
       const payload = { customer, items }
       if (normalizedPromo) {
         payload.promoCode = normalizedPromo
+      }
+      if (canUseInstallments && useInstallments && Number(abonoAmountPesos) > 0) {
+        payload.abonoAmountPesos = Number(abonoAmountPesos)
       }
 
       const res = await api.post('/api/checkout/start', payload)
@@ -998,7 +1030,7 @@ const handleCreateReceiptOrder = async () => {
 
   return (
     <div>
-      {(currentUser?.role === 'ADMIN' || currentUser?.role === 'STAFF') && (
+      {(manualAccess.is_admin || manualAccess.is_owner) && (
         <div style={{ marginBottom: 20 }}>
           <EventAdminMenu eventId={id} />
         </div>
@@ -1180,6 +1212,126 @@ const handleCreateReceiptOrder = async () => {
                 <div style={{ marginTop: 8, fontSize: 12, color: '#6b7280' }}>
                   El valor aproximado se redondea a centenas para facilitar la transferencia.
                 </div>
+
+                {canUseInstallments && (
+                  <div style={{ marginTop: 14, paddingTop: 14, borderTop: '1px solid #e5e7eb' }}>
+                    <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 8, color: '#0f172a' }}>
+                      💳 Modalidad de pago (Abonos habilitados)
+                    </div>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10, marginBottom: 12 }}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setUseInstallments(false)
+                          if (errors.abono) setErrors(prev => ({ ...prev, abono: null }))
+                        }}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 10,
+                          padding: '10px 12px',
+                          borderRadius: 10,
+                          border: !useInstallments ? '2px solid #2563eb' : '1px solid #cbd5e1',
+                          background: !useInstallments ? '#eff6ff' : '#ffffff',
+                          color: '#0f172a',
+                          cursor: 'pointer',
+                          textAlign: 'left',
+                          width: '100%'
+                        }}
+                      >
+                        <span
+                          style={{
+                            width: 16,
+                            height: 16,
+                            minWidth: 16,
+                            borderRadius: '50%',
+                            border: !useInstallments ? '5px solid #2563eb' : '2px solid #94a3b8',
+                            background: '#fff',
+                            boxSizing: 'border-box'
+                          }}
+                        />
+                        <div style={{ lineHeight: 1.25 }}>
+                          <div style={{ fontSize: 13, fontWeight: 700 }}>Pago Total</div>
+                          <div style={{ fontSize: 12, color: '#475569' }}>${formatPrice(previewTotalPesos)} COP</div>
+                        </div>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setUseInstallments(true)
+                          if (!abonoAmountPesos && minInitialAbonoPesos > 0) {
+                            setAbonoAmountPesos(String(minInitialAbonoPesos))
+                          }
+                        }}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 10,
+                          padding: '10px 12px',
+                          borderRadius: 10,
+                          border: useInstallments ? '2px solid #2563eb' : '1px solid #cbd5e1',
+                          background: useInstallments ? '#eff6ff' : '#ffffff',
+                          color: '#0f172a',
+                          cursor: 'pointer',
+                          textAlign: 'left',
+                          width: '100%'
+                        }}
+                      >
+                        <span
+                          style={{
+                            width: 16,
+                            height: 16,
+                            minWidth: 16,
+                            borderRadius: '50%',
+                            border: useInstallments ? '5px solid #2563eb' : '2px solid #94a3b8',
+                            background: '#fff',
+                            boxSizing: 'border-box'
+                          }}
+                        />
+                        <div style={{ lineHeight: 1.25 }}>
+                          <div style={{ fontSize: 13, fontWeight: 700 }}>Pagar por Abonos</div>
+                          <div style={{ fontSize: 12, color: '#475569' }}>Cuotas flexibles</div>
+                        </div>
+                      </button>
+                    </div>
+
+                    {useInstallments && (
+                      <div style={{ background: '#fff', padding: 12, borderRadius: 12, border: '1px solid #cbd5e1' }}>
+                        <label style={{ display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 6 }}>
+                          ¿Cuánto deseas abonar hoy? (COP)
+                        </label>
+                        <input
+                          type="number"
+                          min={minInitialAbonoPesos > 0 ? minInitialAbonoPesos : 1}
+                          max={previewTotalPesos}
+                          value={abonoAmountPesos}
+                          onChange={e => {
+                            setAbonoAmountPesos(e.target.value)
+                            if (errors.abono) setErrors(prev => ({ ...prev, abono: null }))
+                          }}
+                          placeholder={minInitialAbonoPesos > 0 ? `Mínimo $${formatPrice(minInitialAbonoPesos)}` : 'Ingresa el valor a abonar'}
+                          style={{ width: '100%', maxWidth: 260, padding: '8px 10px', borderRadius: 8, border: errors.abono ? '2px solid #ef4444' : '1px solid #cbd5e1' }}
+                        />
+                        {errors.abono && (
+                          <div style={{ color: '#ef4444', fontSize: 12, marginTop: 4 }}>{errors.abono}</div>
+                        )}
+                        <div style={{ marginTop: 8, fontSize: 13, color: '#334155' }}>
+                          {minInitialAbonoPesos > 0 && (
+                            <div>Abono mínimo inicial: <strong>${formatPrice(minInitialAbonoPesos)}</strong></div>
+                          )}
+                          <div>
+                            Saldo pendiente tras este abono:{' '}
+                            <strong>${formatPrice(Math.max(0, previewTotalPesos - Number(abonoAmountPesos || 0)))}</strong>
+                          </div>
+                        </div>
+                        <div style={{ marginTop: 6, fontSize: 12, color: '#64748b' }}>
+                          Al ser un pago parcial, recibirás un recibo de abono y quedarás con el saldo pendiente. Los boletos con QR se generarán únicamente cuando completes el 100% del pago.
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             )}
 
@@ -1338,9 +1490,15 @@ const handleCreateReceiptOrder = async () => {
                 <strong>${formatPrice(previewTotalPesos)}</strong>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, fontSize: 22 }}>
-                <span>Total aproximado a transferir</span>
-                <strong>${formatPrice(previewApproxTotalPesos)}</strong>
+                <span>{canUseInstallments && useInstallments ? 'Valor del abono a transferir' : 'Total aproximado a transferir'}</span>
+                <strong>${formatPrice(canUseInstallments && useInstallments ? Number(abonoAmountPesos || 0) : previewApproxTotalPesos)}</strong>
               </div>
+              {canUseInstallments && useInstallments && (
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, fontSize: 14, color: '#b45309' }}>
+                  <span>Saldo pendiente tras aprobación</span>
+                  <strong>${formatPrice(Math.max(0, previewTotalPesos - Number(abonoAmountPesos || 0)))}</strong>
+                </div>
+              )}
             </div>
             <div style={{ marginTop: 8, fontSize: 12, color: '#6b7280' }}>
               Usa este valor como referencia al hacer la transferencia.

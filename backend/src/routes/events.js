@@ -8,6 +8,36 @@ const multer = require('multer');
 const { S3Client, PutObjectCommand } = require('@aws-sdk/client-s3');
 const nodeCrypto = require('crypto')
 
+function normalizeColombiaWallClock(val) {
+  if (val === null || val === undefined) return null
+  const str = String(val).trim()
+  if (!str) return null
+
+  // Si ya viene sin zona horaria (ej. '2026-12-24T00:00' o '2026-12-24 00:00:00'),
+  // tratarla directamente como hora pared Colombia ('America/Bogota').
+  if (!/Z|[+-]\d{2}:?\d{2}$/i.test(str)) {
+    const m = str.match(/^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})(?::(\d{2}))?/)
+    if (m) {
+      return `${m[1]} ${m[2]}:${m[3] || '00'}`
+    }
+    return str.replace('T', ' ')
+  }
+
+  // Si viene con zona horaria (ej. clientes antiguos enviando .toISOString()),
+  // convertir a hora pared Colombia ('America/Bogota').
+  const d = new Date(str)
+  if (Number.isNaN(d.getTime())) return str
+  return new Intl.DateTimeFormat('sv-SE', {
+    timeZone: 'America/Bogota',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit'
+  }).format(d)
+}
+
 function slugifyFolderName(name = '') {
   return String(name)
     .normalize('NFD')
@@ -127,7 +157,7 @@ router.get('/', async (req, res) => {
       WHERE COALESCE(e.active, 1) = 1
         AND (
           e.end_datetime IS NULL
-          OR e.end_datetime >= NOW()
+          OR e.end_datetime >= (NOW() AT TIME ZONE 'America/Bogota')
         )
       ORDER BY e.start_datetime ASC
     `)
@@ -231,8 +261,8 @@ router.post('/', auth(['ADMIN', 'STAFF']), async (req, res) => {
       venue_id || null,
       name,
       description || null,
-      start_datetime,
-      end_datetime || null,
+      normalizeColombiaWallClock(start_datetime),
+      normalizeColombiaWallClock(end_datetime),
       image_url || null,
       cover_image_url || null,
       ticket_image_url || null,
@@ -303,8 +333,8 @@ router.patch('/:id', auth(['ADMIN', 'STAFF']), async (req, res) => {
         venue_id ?? null,
         name ?? null,
         description ?? null,
-        start_datetime ?? null,
-        end_datetime ?? null,
+        start_datetime !== undefined ? normalizeColombiaWallClock(start_datetime) : null,
+        end_datetime !== undefined ? normalizeColombiaWallClock(end_datetime) : null,
         image_url ?? null,
         cover_image_url ?? null,
         ticket_image_url ?? null,

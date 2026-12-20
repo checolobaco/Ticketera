@@ -32,6 +32,12 @@ export default function PaymentResultPage() {
         const s = res.data?.payment_status || res.data?.status || 'PENDING'
         setOrderId(res.data?.id) // Guardamos el ID de la orden
 
+        if (s === 'PARTIAL' || (res.data?.is_installment_payment && res.data?.installment_status === 'IN_PROGRESS' && res.data?.status === 'WAITING_PAYMENT')) {
+          const remainingPesos = Math.round(Number(res.data?.remaining_balance_cents || 0) / 100)
+          setStatus(`✅ Abono aprobado. Recibo enviado a tu correo. Saldo pendiente: $${remainingPesos.toLocaleString('es-CO')} COP. Tus boletos con QR se generarán cuando completes el 100% del pago.`)
+          return true
+        }
+
         if (s === 'APPROVED' || s === 'PAID') {
           setStatus('✅ Pago aprobado. Cargando tickets...')
           try {

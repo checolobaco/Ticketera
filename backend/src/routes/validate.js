@@ -63,14 +63,48 @@ function getColombiaTimeParts() {
 }
 
 /**
- * Helper para verificar si la hora actual de Colombia excede la hora límite de ingreso del tipo de ticket
+ * Helper para verificar si la hora actual de Colombia excede la hora límite de ingreso del tipo de ticket.
+ * Si se recibe `eventStartDatetime`, maneja correctamente eventos nocturnos que cruzan medianoche
+ * (ej. inicio 21:00 y límite 01:00 -> el límite cae en la madrugada del día siguiente).
  */
-function isLateEntry(deadlineTimeStr) {
+function isLateEntry(deadlineTimeStr, eventStartDatetime = null, nowDate = new Date()) {
   if (!deadlineTimeStr || !String(deadlineTimeStr).trim()) return false;
 
   const [targetHour, targetMinute] = String(deadlineTimeStr).trim().split(':').map(Number);
-  
+
   if (isNaN(targetHour) || isNaN(targetMinute)) return false;
+
+  if (eventStartDatetime) {
+    const startDate = new Date(eventStartDatetime);
+    if (!Number.isNaN(startDate.getTime())) {
+      const formatter = new Intl.DateTimeFormat('en-US', {
+        timeZone: 'America/Bogota',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false
+      });
+      const parts = formatter.formatToParts(startDate);
+      const getPart = (type) => parts.find(p => p.type === type)?.value || '00';
+      const year = getPart('year');
+      const month = getPart('month');
+      const day = getPart('day');
+      const startHour = Number(getPart('hour')) % 24;
+      const startMinute = Number(getPart('minute'));
+
+      const hh = String(targetHour).padStart(2, '0');
+      const mm = String(targetMinute).padStart(2, '0');
+      let deadlineMs = new Date(`${year}-${month}-${day}T${hh}:${mm}:00-05:00`).getTime();
+
+      if ((targetHour * 60 + targetMinute) < (startHour * 60 + startMinute)) {
+        deadlineMs += 24 * 60 * 60 * 1000;
+      }
+
+      return nowDate.getTime() > deadlineMs;
+    }
+  }
 
   const { currentHour, currentMinute } = getColombiaTimeParts();
 
@@ -149,6 +183,7 @@ router.post('/', deviceAuth, async (req, res) => {
       const ticket = rows[0];
 
       // FL3: Verificar fecha y estado del evento asignado
+      let eventStartDatetime = null;
       const { rows: eventRows } = await client.query(
         `SELECT id, name, active, start_datetime, end_datetime FROM events WHERE id = $1 LIMIT 1`,
         [eid]
@@ -156,6 +191,7 @@ router.post('/', deviceAuth, async (req, res) => {
 
       if (eventRows.length) {
         const event = eventRows[0];
+        eventStartDatetime = event.start_datetime || null;
         if (event.active === 0 || event.active === false) {
           await logCheckin(client, {
             ticketId: ticket.id,
@@ -290,7 +326,7 @@ router.post('/', deviceAuth, async (req, res) => {
       }
 
       // ── VERIFICACIÓN DE INGRESO EXTEMPORÁNEO (HORA LÍMITE DE TICKET) ──
-      const lateRestricted = isLateEntry(ticket.entry_deadline_time);
+      const lateRestricted = isLateEntry(ticket.entry_deadline_time, eventStartDatetime);
 
       if (lateRestricted && !allow_late_override) {
         await logCheckin(client, {

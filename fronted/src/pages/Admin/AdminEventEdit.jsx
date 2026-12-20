@@ -4,6 +4,27 @@ import api from '../../api'
 import EventAdminMenu from '../../components/EventAdminMenu'
 import ShareQrCard from './ShareQrCard'
 
+function toColombiaDatetimeInput(value) {
+  if (!value) return ''
+  const str = String(value).trim()
+  if (!str) return ''
+  if (!/Z|[+-]\d{2}:?\d{2}$/i.test(str)) {
+    return str.replace(' ', 'T').slice(0, 16)
+  }
+  const d = new Date(str)
+  if (Number.isNaN(d.getTime())) return ''
+  const iso = new Intl.DateTimeFormat('sv-SE', {
+    timeZone: 'America/Bogota',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit'
+  }).format(d)
+  return iso.replace(' ', 'T').slice(0, 16)
+}
+
 export default function AdminEventEdit() {
   const { id } = useParams()
   const navigate = useNavigate()
@@ -47,8 +68,8 @@ export default function AdminEventEdit() {
         setForm({
           name: ev.name || '',
           description: ev.description || '',
-          start_datetime: ev.start_datetime?.slice(0, 16) || '',
-          end_datetime: ev.end_datetime?.slice(0, 16) || '',
+          start_datetime: toColombiaDatetimeInput(ev.start_datetime),
+          end_datetime: toColombiaDatetimeInput(ev.end_datetime),
           image_url: ev.image_url || '',
           ticket_image_url: ev.ticket_image_url || '',
           cover_image_url: ev.cover_image_url || '',

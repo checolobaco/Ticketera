@@ -102,10 +102,11 @@ export default function EventsPage() {
                 <div>
                   <div style={{ fontWeight: 600 }}>{ev.name}</div>
                   <div style={{ fontSize: 12, color: 'var(--text-soft)' }}>
-                    {new Date(ev.start_datetime).toLocaleDateString()}
+                    {ev.start_datetime
+                      ? new Date(ev.start_datetime).toLocaleDateString('es-CO', { timeZone: 'America/Bogota' })
+                      : '—'}
                   </div>
                 </div>
-                <span className="badge">Evento #{ev.id}</span>
               </div>
 
               {ev.description ? (

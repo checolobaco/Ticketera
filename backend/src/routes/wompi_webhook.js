@@ -227,6 +227,88 @@ router.post('/', async (req, res) => {
         })
       }
 
+      // Si es compra por abonos / cuotas
+      if (order.is_installment_payment) {
+        const paidNowCents = Number(tx.amount_in_cents || order.payment_amount_cents || order.total_cents || 0)
+        const newPaidCents = Number(order.total_paid_cents || 0) + paidNowCents
+        const newBalanceCents = Math.max(0, Number(order.total_cents || 0) - newPaidCents)
+        const isCompleted = newBalanceCents <= 0
+
+        await client.query(
+          `INSERT INTO order_installments (order_id, amount_cents, payment_method, status)
+           VALUES ($1, $2, 'WOMPI', 'APPROVED')`,
+          [order.id, paidNowCents]
+        )
+
+        if (!isCompleted) {
+          await client.query(
+            `UPDATE orders
+                SET status = 'WAITING_PAYMENT',
+                    payment_status = 'PARTIAL',
+                    total_paid_cents = $2,
+                    remaining_balance_cents = $3,
+                    installment_status = 'IN_PROGRESS'
+              WHERE id = $1`,
+            [order.id, newPaidCents, newBalanceCents]
+          )
+
+          const { rows: evNameRows } = await client.query(
+            `SELECT e.name
+               FROM order_items oi
+               JOIN ticket_types tt ON tt.id = oi.ticket_type_id
+               JOIN events e ON e.id = tt.event_id
+              WHERE oi.order_id = $1
+              LIMIT 1`,
+            [order.id]
+          )
+          const eventName = evNameRows[0]?.name || 'Evento'
+
+          await client.query('COMMIT')
+
+          const { sendInstallmentReceiptEmail } = require('../services/emailService')
+          const { sendInstallmentApprovedWhatsApp } = require('../services/whatsappService')
+          if (order.buyer_email) {
+            sendInstallmentReceiptEmail(
+              order.buyer_email,
+              order.buyer_name || 'Cliente',
+              eventName,
+              paidNowCents,
+              newBalanceCents,
+              'WOMPI',
+              order.id
+            ).catch(e => console.error('❌ INSTALLMENT EMAIL ERROR (Wompi)', e))
+          }
+          if (order.buyer_phone) {
+            sendInstallmentApprovedWhatsApp({
+              to: order.buyer_phone,
+              buyerName: order.buyer_name || 'Cliente',
+              eventName,
+              orderId: order.id,
+              amountPaidCents: paidNowCents,
+              remainingBalanceCents: newBalanceCents
+            }).catch(e => console.error('❌ INSTALLMENT WHATSAPP ERROR (Wompi)', e.message))
+          }
+
+          return res.status(200).json({
+            ok: true,
+            installment: true,
+            remaining_balance_cents: newBalanceCents,
+            createdTickets: 0,
+            source: eventConfig?.is_active && eventConfig?.enable_wompi ? 'EVENT_CONFIG' : 'ENV'
+          })
+        }
+
+        // Si completó el pago total con este abono: actualizar montos y continuar para generar tickets
+        await client.query(
+          `UPDATE orders
+              SET total_paid_cents = $2,
+                  remaining_balance_cents = 0,
+                  installment_status = 'COMPLETED'
+            WHERE id = $1`,
+          [order.id, newPaidCents]
+        )
+      }
+
       // Marcar orden pagada
       await client.query(
         `
