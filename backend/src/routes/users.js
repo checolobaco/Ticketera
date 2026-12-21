@@ -53,7 +53,9 @@ router.get('/', async (req, res) => {
     const [countRes, listRes, roleCountsRes] = await Promise.all([
       db.query(`SELECT COUNT(*)::int AS total FROM users ${whereSql}`, params),
       db.query(
-        `SELECT id, name, email, role, telefon, cedula, must_change_password, auth_provider, created_at
+        `SELECT id, name, email, role, telefon, cedula, must_change_password, auth_provider, created_at,
+                (SELECT COUNT(*)::int FROM event_staff es WHERE es.user_id = users.id) AS staff_events_count,
+                (SELECT COUNT(*)::int FROM events ev WHERE ev.created_by_user_id = users.id) AS owned_events_count
            FROM users
           ${whereSql}
           ORDER BY id DESC
@@ -224,6 +226,154 @@ router.delete('/:id', async (req, res) => {
     }
     console.error('Error DELETE /api/users/:id:', err);
     res.status(500).json({ ok: false, error: 'USER_DELETE_ERROR', message: err.message });
+  }
+});
+
+/**
+ * GET /api/users/:id/staff-events
+ * Lista todos los eventos del sistema junto con el acceso/permisos STAFF del usuario.
+ */
+router.get('/:id/staff-events', async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      return res.status(400).json({ ok: false, message: 'ID de usuario inválido.' });
+    }
+
+    const userRes = await db.query(
+      'SELECT id, name, email, role FROM users WHERE id = $1 LIMIT 1',
+      [id]
+    );
+    if (!userRes.rows.length) {
+      return res.status(404).json({ ok: false, message: 'Usuario no encontrado.' });
+    }
+
+    const evRes = await db.query(
+      `SELECT e.id,
+              e.name,
+              e.start_datetime,
+              e.created_by_user_id,
+              es.role AS staff_role,
+              COALESCE(es.can_edit_event, false) AS can_edit_event,
+              COALESCE(es.can_manage_ticket_types, false) AS can_manage_ticket_types,
+              COALESCE(es.can_manage_wompi, false) AS can_manage_wompi,
+              COALESCE(es.can_access_taquilla, true) AS can_access_taquilla
+         FROM events e
+         LEFT JOIN event_staff es ON es.event_id = e.id AND es.user_id = $1
+        ORDER BY e.start_datetime DESC NULLS LAST, e.id DESC`,
+      [id]
+    );
+
+    const events = evRes.rows.map(row => ({
+      id: row.id,
+      name: row.name,
+      start_datetime: row.start_datetime,
+      created_by_user_id: row.created_by_user_id,
+      is_owner: Number(row.created_by_user_id) === id,
+      has_staff_access: Boolean(row.staff_role),
+      staff_role: row.staff_role || null,
+      can_edit_event: Boolean(row.can_edit_event),
+      can_manage_ticket_types: Boolean(row.can_manage_ticket_types),
+      can_manage_wompi: Boolean(row.can_manage_wompi),
+      can_access_taquilla: Boolean(row.can_access_taquilla)
+    }));
+
+    res.json({
+      ok: true,
+      user: userRes.rows[0],
+      events
+    });
+  } catch (err) {
+    console.error('Error GET /api/users/:id/staff-events:', err);
+    res.status(500).json({ ok: false, error: 'USER_STAFF_EVENTS_LIST_ERROR', message: err.message });
+  }
+});
+
+/**
+ * PUT /api/users/:id/staff-events
+ * Reemplaza las asignaciones STAFF del usuario en event_staff dentro de una transacción.
+ */
+router.put('/:id/staff-events', async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      return res.status(400).json({ ok: false, message: 'ID de usuario inválido.' });
+    }
+
+    const rawAssignments = Array.isArray(req.body?.assignments) ? req.body.assignments : [];
+
+    // Normalizar y deduplicar por eventId entero positivo
+    const assignmentMap = new Map();
+    for (const item of rawAssignments) {
+      const eventId = Number(item?.eventId ?? item?.event_id);
+      if (!Number.isInteger(eventId) || eventId <= 0) continue;
+      assignmentMap.set(eventId, {
+        eventId,
+        canEditEvent: Boolean(item?.canEditEvent ?? item?.can_edit_event),
+        canManageTicketTypes: Boolean(item?.canManageTicketTypes ?? item?.can_manage_ticket_types),
+        canManageWompi: Boolean(item?.canManageWompi ?? item?.can_manage_wompi),
+        canAccessTaquilla: item?.canAccessTaquilla !== undefined
+          ? Boolean(item.canAccessTaquilla)
+          : (item?.can_access_taquilla !== undefined ? Boolean(item.can_access_taquilla) : true)
+      });
+    }
+    const assignments = Array.from(assignmentMap.values());
+    const selectedEventIds = assignments.map(a => a.eventId);
+
+    const outcome = await db.withTransaction(async (client) => {
+      const userRes = await client.query('SELECT id FROM users WHERE id = $1 LIMIT 1', [id]);
+      if (!userRes.rows.length) {
+        const err = new Error('Usuario no encontrado.');
+        err.status = 404;
+        throw err;
+      }
+
+      if (selectedEventIds.length === 0) {
+        await client.query('DELETE FROM event_staff WHERE user_id = $1', [id]);
+      } else {
+        await client.query(
+          'DELETE FROM event_staff WHERE user_id = $1 AND NOT (event_id = ANY($2::int[]))',
+          [id, selectedEventIds]
+        );
+      }
+
+      for (const a of assignments) {
+        await client.query(
+          `INSERT INTO event_staff (
+             event_id,
+             user_id,
+             role,
+             can_edit_event,
+             can_manage_ticket_types,
+             can_manage_wompi,
+             can_access_taquilla
+           )
+           VALUES ($1, $2, 'STAFF', $3, $4, $5, $6)
+           ON CONFLICT (event_id, user_id)
+           DO UPDATE SET
+             role = 'STAFF',
+             can_edit_event = EXCLUDED.can_edit_event,
+             can_manage_ticket_types = EXCLUDED.can_manage_ticket_types,
+             can_manage_wompi = EXCLUDED.can_manage_wompi,
+             can_access_taquilla = EXCLUDED.can_access_taquilla`,
+          [
+            a.eventId,
+            id,
+            a.canEditEvent,
+            a.canManageTicketTypes,
+            a.canManageWompi,
+            a.canAccessTaquilla
+          ]
+        );
+      }
+
+      return { assignedCount: assignments.length };
+    });
+
+    res.json({ ok: true, assignedCount: outcome.assignedCount });
+  } catch (err) {
+    console.error('Error PUT /api/users/:id/staff-events:', err);
+    res.status(err.status || 500).json({ ok: false, error: 'USER_STAFF_EVENTS_SAVE_ERROR', message: err.message });
   }
 });
 

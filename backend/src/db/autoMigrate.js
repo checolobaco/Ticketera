@@ -384,11 +384,11 @@ async function ensurePosSchema(runner = db) {
     `CREATE TABLE IF NOT EXISTS pos_settings (
       id                       SERIAL PRIMARY KEY,
       event_id                 INT NOT NULL REFERENCES events(id) ON DELETE CASCADE,
-      whatsapp_general_phone   VARCHAR(50),
-      whatsapp_stock_phone     VARCHAR(50),
-      whatsapp_cash_phone      VARCHAR(50),
-      whatsapp_closing_phone   VARCHAR(50),
-      whatsapp_reports_phone   VARCHAR(50),
+      whatsapp_general_phone   TEXT,
+      whatsapp_stock_phone     TEXT,
+      whatsapp_cash_phone      TEXT,
+      whatsapp_closing_phone   TEXT,
+      whatsapp_reports_phone   TEXT,
       cash_alert_threshold_cop INT DEFAULT 2000000,
       auto_stock_alerts        BOOLEAN DEFAULT true,
       auto_cash_alerts         BOOLEAN DEFAULT true,
@@ -399,6 +399,11 @@ async function ensurePosSchema(runner = db) {
       updated_at               TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       CONSTRAINT uq_pos_settings_event UNIQUE (event_id)
     );`,
+    `ALTER TABLE pos_settings ALTER COLUMN whatsapp_general_phone TYPE TEXT;`,
+    `ALTER TABLE pos_settings ALTER COLUMN whatsapp_stock_phone TYPE TEXT;`,
+    `ALTER TABLE pos_settings ALTER COLUMN whatsapp_cash_phone TYPE TEXT;`,
+    `ALTER TABLE pos_settings ALTER COLUMN whatsapp_closing_phone TYPE TEXT;`,
+    `ALTER TABLE pos_settings ALTER COLUMN whatsapp_reports_phone TYPE TEXT;`,
     `ALTER TABLE pos_settings ADD COLUMN IF NOT EXISTS require_waiter_on_sale BOOLEAN NOT NULL DEFAULT false;`,
     `ALTER TABLE pos_settings ADD COLUMN IF NOT EXISTS allow_negative_stock BOOLEAN NOT NULL DEFAULT false;`,
     `CREATE INDEX IF NOT EXISTS idx_pos_settings_event ON pos_settings(event_id);`

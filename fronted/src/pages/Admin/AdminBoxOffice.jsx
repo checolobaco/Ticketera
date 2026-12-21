@@ -12,7 +12,7 @@ export default function AdminBoxOffice() {
   const [quantities, setQuantities] = useState({});
   const [loading, setLoading] = useState(true);
   const [processing, setProcessing] = useState(false);
-  
+
   // Status & Permissions
   const [isOwner, setIsOwner] = useState(false);
   const [isBoxofficeEnabled, setIsBoxofficeEnabled] = useState(true);
@@ -174,7 +174,7 @@ export default function AdminBoxOffice() {
       };
 
       const res = await api.post('/api/orders/boxoffice', payload);
-      
+
       let msg = `Venta exitosa. ${res.data.createdTicketsCount} tickets generados.`;
       if (autoCheckin) {
         msg += ' Marcados como INGRESADOS automáticamente.';
@@ -194,7 +194,7 @@ export default function AdminBoxOffice() {
       setAmountReceived('');
       setCustomerPhone('');
       setCustomerEmail('');
-      
+
     } catch (err) {
       setErrorMsg(err?.response?.data?.error || 'Error procesando la venta');
     } finally {
@@ -240,7 +240,7 @@ export default function AdminBoxOffice() {
       <EventAdminMenu eventId={id} />
 
       <div style={{ maxWidth: 650, margin: '0 auto', padding: '12px 10px', width: '100%', boxSizing: 'border-box' }}>
-        
+
         {/* ======================================================== */}
         {/* ADMIN PANEL: TOGGLE SWITCH & STAFF PERMISSIONS (OPTION 1) */}
         {/* ======================================================== */}
@@ -252,8 +252,8 @@ export default function AdminBoxOffice() {
                   <span>{isBoxofficeEnabled ? '🟢 Taquilla Habilitada' : '🔴 Taquilla Deshabilitada'}</span>
                 </h3>
                 <div style={{ fontSize: 13, color: isBoxofficeEnabled ? '#15803D' : '#991B1B', marginTop: 4 }}>
-                  {isBoxofficeEnabled 
-                    ? 'Los usuarios autorizados pueden ingresar y realizar ventas.' 
+                  {isBoxofficeEnabled
+                    ? 'Los usuarios autorizados pueden ingresar y realizar ventas.'
                     : 'La taquilla está bloqueada. Ningún usuario staff podrá cobrar entradas.'}
                 </div>
               </div>
@@ -289,15 +289,15 @@ export default function AdminBoxOffice() {
 
               {/* Formulario agregar usuario por correo */}
               <form onSubmit={handleAddStaff} style={{ display: 'flex', gap: 8, marginBottom: 16, flexWrap: 'wrap' }}>
-                <input 
-                  type="email" 
+                <input
+                  type="email"
                   value={newStaffEmail}
                   onChange={(e) => setNewStaffEmail(e.target.value)}
                   placeholder="Correo del usuario (Ej: vendedor@gmail.com)"
                   style={{ flex: '1 1 200px', minWidth: 0, padding: '10px 12px', borderRadius: 8, border: '1px solid #CBD5E1', fontSize: 13, boxSizing: 'border-box' }}
                 />
-                <button 
-                  type="submit" 
+                <button
+                  type="submit"
                   disabled={addingStaff || !newStaffEmail.trim()}
                   style={{ flex: '0 0 auto', padding: '10px 16px', borderRadius: 8, border: 'none', background: '#3B82F6', color: '#FFF', fontWeight: 'bold', fontSize: 13, cursor: 'pointer', whiteSpace: 'nowrap' }}
                 >
@@ -313,15 +313,15 @@ export default function AdminBoxOffice() {
               ) : (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                   {staffList.map(s => (
-                    <label 
-                      key={s.user_id} 
-                      style={{ 
-                        display: 'flex', 
-                        justifyContent: 'space-between', 
-                        alignItems: 'center', 
-                        padding: '10px 12px', 
-                        background: '#FFF', 
-                        borderRadius: 10, 
+                    <label
+                      key={s.user_id}
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        padding: '10px 12px',
+                        background: '#FFF',
+                        borderRadius: 10,
                         border: '1px solid #E2E8F0',
                         cursor: 'pointer',
                         gap: 8,
@@ -334,7 +334,7 @@ export default function AdminBoxOffice() {
                       </div>
 
                       <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
-                        <input 
+                        <input
                           type="checkbox"
                           checked={s.can_access_taquilla !== false}
                           onChange={() => handleToggleStaffPermission(s.user_id, s.can_access_taquilla !== false)}
@@ -373,12 +373,12 @@ export default function AdminBoxOffice() {
                   <div style={{ color: '#6B7280', fontSize: 14, marginTop: 2 }}>${Number(t.price_pesos).toLocaleString('es-CO')}</div>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
-                  <button 
+                  <button
                     onClick={() => handleQty(t.id, -1)}
                     style={{ width: 36, height: 36, borderRadius: '50%', background: '#F3F4F6', border: 'none', fontSize: 20, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
                   >-</button>
                   <span style={{ fontSize: 18, fontWeight: 'bold', width: 22, textAlign: 'center' }}>{qty}</span>
-                  <button 
+                  <button
                     onClick={() => handleQty(t.id, 1)}
                     style={{ width: 36, height: 36, borderRadius: '50%', background: '#E0E7FF', color: '#4F46E5', border: 'none', fontSize: 20, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
                   >+</button>
@@ -394,11 +394,11 @@ export default function AdminBoxOffice() {
 
         <div style={{ background: '#FFF', padding: '16px 14px', borderRadius: 12, border: '1px solid #E5E7EB', marginBottom: 80, boxSizing: 'border-box' }}>
           <h3 style={{ marginTop: 0 }}>Detalles del Pago</h3>
-          
+
           <div style={{ marginBottom: 16 }}>
             <label style={{ display: 'block', marginBottom: 6, fontWeight: 'bold', fontSize: 14 }}>Método de Pago</label>
-            <select 
-              value={paymentMethod} 
+            <select
+              value={paymentMethod}
               onChange={(e) => setPaymentMethod(e.target.value)}
               style={{ width: '100%', padding: 10, borderRadius: 6, border: '1px solid #D1D5DB', fontSize: 14, boxSizing: 'border-box' }}
             >
@@ -411,9 +411,9 @@ export default function AdminBoxOffice() {
           {paymentMethod === 'EFECTIVO' && (
             <div style={{ marginBottom: 16 }}>
               <label style={{ display: 'block', marginBottom: 6, fontWeight: 'bold', fontSize: 14 }}>Monto Recibido</label>
-              <input 
-                type="number" 
-                value={amountReceived} 
+              <input
+                type="number"
+                value={amountReceived}
                 onChange={(e) => setAmountReceived(e.target.value)}
                 placeholder="¿Con cuánto pagan?"
                 style={{ width: '100%', padding: 10, borderRadius: 6, border: '1px solid #D1D5DB', fontSize: 14, boxSizing: 'border-box' }}
@@ -428,9 +428,9 @@ export default function AdminBoxOffice() {
 
           <div style={{ marginBottom: 16 }}>
             <label style={{ display: 'block', marginBottom: 6, fontWeight: 'bold', fontSize: 14 }}>WhatsApp (Opcional)</label>
-            <input 
-              type="text" 
-              value={customerPhone} 
+            <input
+              type="text"
+              value={customerPhone}
               onChange={(e) => setCustomerPhone(e.target.value)}
               placeholder="Ej: +573001234567"
               style={{ width: '100%', padding: 10, borderRadius: 6, border: '1px solid #D1D5DB', fontSize: 14, boxSizing: 'border-box' }}
@@ -439,9 +439,9 @@ export default function AdminBoxOffice() {
 
           <div style={{ marginBottom: 24 }}>
             <label style={{ display: 'block', marginBottom: 6, fontWeight: 'bold', fontSize: 14 }}>Correo Electrónico (Opcional)</label>
-            <input 
-              type="email" 
-              value={customerEmail} 
+            <input
+              type="email"
+              value={customerEmail}
               onChange={(e) => setCustomerEmail(e.target.value)}
               placeholder="Ej: cliente@gmail.com (Opcional si no tiene WhatsApp)"
               style={{ width: '100%', padding: 10, borderRadius: 6, border: '1px solid #D1D5DB', fontSize: 14, boxSizing: 'border-box' }}
@@ -449,15 +449,15 @@ export default function AdminBoxOffice() {
           </div>
 
           <div style={{ display: 'flex', gap: 12, flexDirection: 'column' }}>
-            <button 
+            {/*<button 
               onClick={() => handleCheckout(true)}
               disabled={processing || selectedItems.length === 0 || (!canGenerateZero && totalPesos === 0)}
               style={{ width: '100%', padding: 14, background: '#10B981', color: '#FFF', border: 'none', borderRadius: 8, fontWeight: 'bold', fontSize: 15, cursor: processing || selectedItems.length === 0 || (!canGenerateZero && totalPesos === 0) ? 'not-allowed' : 'pointer' }}
             >
               {processing ? 'Procesando...' : '💰 Cobrar y Dar Ingreso Automático'}
-            </button>
+            </button>*/}
 
-            <button 
+            <button
               onClick={() => handleCheckout(false)}
               disabled={processing || selectedItems.length === 0 || (!canGenerateZero && totalPesos === 0)}
               style={{ width: '100%', padding: 14, background: '#3B82F6', color: '#FFF', border: 'none', borderRadius: 8, fontWeight: 'bold', fontSize: 15, cursor: processing || selectedItems.length === 0 || (!canGenerateZero && totalPesos === 0) ? 'not-allowed' : 'pointer' }}
@@ -471,13 +471,13 @@ export default function AdminBoxOffice() {
         <div style={{ background: '#FFF', padding: '16px 14px', borderRadius: 12, border: '1px solid #E5E7EB', marginBottom: 80, boxSizing: 'border-box' }}>
           <h3 style={{ marginTop: 0 }}>Registrar Abono a Orden</h3>
           <p style={{ fontSize: 13, color: '#4b5563', marginBottom: 16 }}>Busque el número de orden de un Palco o Ticket en Abono para registrar un pago presencial (Efectivo/Datáfono).</p>
-          
+
           <div style={{ display: 'flex', gap: 8, marginBottom: 16 }}>
-            <input 
-               type="text" 
-               placeholder="N° Orden (Ej: 1542)" 
-               id="abonoOrderId"
-               style={{ flex: 1, padding: 10, borderRadius: 6, border: '1px solid #D1D5DB' }}
+            <input
+              type="text"
+              placeholder="N° Orden (Ej: 1542)"
+              id="abonoOrderId"
+              style={{ flex: 1, padding: 10, borderRadius: 6, border: '1px solid #D1D5DB' }}
             />
             <button className="btn-primary" onClick={async () => {
               const oId = document.getElementById('abonoOrderId').value.trim();
@@ -485,15 +485,15 @@ export default function AdminBoxOffice() {
               try {
                 const amt = prompt('Ingrese el monto del abono en pesos (COP):');
                 if (!amt) return;
-                
+
                 const res = await api.post(`/api/palcos/orders/${encodeURIComponent(oId)}/installments`, {
-                   amount_cents: Number(amt) * 100,
-                   payment_method: 'EFECTIVO_TAQUILLA'
+                  amount_cents: Number(amt) * 100,
+                  payment_method: 'EFECTIVO_TAQUILLA'
                 });
                 const remPesos = Math.round(Number(res.data?.remaining_balance_cents || 0) / 100);
                 alert(`Abono registrado correctamente. Saldo pendiente: $${remPesos.toLocaleString('es-CO')} COP`);
               } catch (e) {
-                 alert('Error registrando abono: ' + (e.response?.data?.error || e.message));
+                alert('Error registrando abono: ' + (e.response?.data?.error || e.message));
               }
             }}>Registrar Abono</button>
           </div>

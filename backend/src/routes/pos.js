@@ -1634,6 +1634,30 @@ async function processSaleAtomic(client, saleData, userId, userObj = null) {
 }
 
 /**
+ * Normaliza uno o varios teléfonos (string separado por comas/espacios/saltos o array)
+ * devolviendo un arreglo único de dígitos con al menos 10 caracteres.
+ */
+function parsePhoneList(raw) {
+  if (!raw) return [];
+  const parts = Array.isArray(raw) ? raw : String(raw).split(/[,;\n\r]+/);
+  const seen = new Set();
+  const list = [];
+  for (const part of parts) {
+    const digits = String(part || '').replace(/\D/g, '');
+    if (digits.length >= 10 && !seen.has(digits)) {
+      seen.add(digits);
+      list.push(digits);
+    }
+  }
+  return list;
+}
+
+function formatPhoneListForDb(raw) {
+  const list = parsePhoneList(raw);
+  return list.length > 0 ? list.join(',') : null;
+}
+
+/**
  * Envío automático de alertas de stock bajo (por bodega o global) con cooldown de 30 minutos.
  * Nunca debe lanzar errores ni afectar la respuesta de una venta.
  */
@@ -1651,8 +1675,11 @@ async function triggerAutoLowStockAlerts({ eventId, warehouseId = null, soldProd
     const settings = settingsRes.rows[0];
     if (!settings || settings.auto_stock_alerts === false) return;
 
-    const targetPhone = settings.whatsapp_stock_phone || settings.whatsapp_general_phone;
-    if (!targetPhone) return;
+    const stockRecipients = parsePhoneList(settings.whatsapp_stock_phone);
+    const recipients = stockRecipients.length > 0
+      ? stockRecipients
+      : parsePhoneList(settings.whatsapp_general_phone);
+    if (!recipients.length) return;
 
     const eventName = eventRes.rows[0]?.name || 'CloudTickets Evento';
     const whIdNum = warehouseId ? Number(warehouseId) : null;
@@ -1731,28 +1758,43 @@ async function triggerAutoLowStockAlerts({ eventId, warehouseId = null, soldProd
         String(pred.suggestedNextHourStock)
       ];
 
-      await sendTemplateWhatsApp({
-        to: targetPhone,
-        templateName: 'pos_stock_low_alert',
-        templateLanguage: 'es',
-        bodyParameters: finalParams
+      const sendResults = await Promise.allSettled(
+        recipients.map(phone =>
+          sendTemplateWhatsApp({
+            to: phone,
+            templateName: 'pos_stock_low_alert',
+            templateLanguage: 'es',
+            bodyParameters: finalParams
+          })
+        )
+      );
+
+      const sentTo = [];
+      sendResults.forEach((r, idx) => {
+        if (r.status === 'fulfilled') {
+          sentTo.push(recipients[idx]);
+        } else {
+          console.warn(`Error enviando alerta automática a ${recipients[idx]}:`, r.reason?.response?.data || r.reason?.message);
+        }
       });
 
-      await db.query(
-        `INSERT INTO pos_whatsapp_alerts (event_id, alert_type, template_name, recipients, payload, status)
-         VALUES ($1, 'pos_stock_low_alert', 'pos_stock_low_alert', $2, $3, 'SENT')`,
-        [
-          eid,
-          JSON.stringify([targetPhone]),
-          JSON.stringify({
-            bodyParameters: finalParams,
-            productId: String(prodId),
-            warehouseId: whKey,
-            warehouseName: alertRow.warehouse_name || null,
-            auto: true
-          })
-        ]
-      );
+      if (sentTo.length > 0) {
+        await db.query(
+          `INSERT INTO pos_whatsapp_alerts (event_id, alert_type, template_name, recipients, payload, status)
+           VALUES ($1, 'pos_stock_low_alert', 'pos_stock_low_alert', $2, $3, 'SENT')`,
+          [
+            eid,
+            JSON.stringify(sentTo),
+            JSON.stringify({
+              bodyParameters: finalParams,
+              productId: String(prodId),
+              warehouseId: whKey,
+              warehouseName: alertRow.warehouse_name || null,
+              auto: true
+            })
+          ]
+        );
+      }
     }
   } catch (err) {
     console.warn('Error en alerta automática de stock bajo:', err.response?.data || err.message);
@@ -2227,38 +2269,40 @@ router.post('/alerts/send-test', posAuth(['ADMIN', 'SUPERVISOR', 'STAFF']), asyn
       return res.status(400).json({ ok: false, message: 'templateName es requerido.' });
     }
 
-    let targetPhone = to;
+    let recipients = parsePhoneList(to);
 
-    // Si no se proporcionó teléfono explícito, buscar el destinatario configurado en pos_settings
+    // Si no se proporcionó teléfono explícito, buscar los destinatarios configurados en pos_settings
     let eventName = 'CloudTickets Evento';
     if (eventId) {
       const eRes = await db.query('SELECT name FROM events WHERE id = $1', [Number(eventId)]);
       if (eRes.rows.length) eventName = eRes.rows[0].name;
 
-      if (!targetPhone) {
+      if (!recipients.length) {
         const sRes = await db.query('SELECT * FROM pos_settings WHERE event_id = $1', [Number(eventId)]);
         if (sRes.rows.length) {
           const s = sRes.rows[0];
+          let rawField = null;
           if (templateName === 'pos_stock_low_alert' || templateName === 'pos_ingredient_low_alert') {
-            targetPhone = s.whatsapp_stock_phone || s.whatsapp_general_phone;
+            rawField = parsePhoneList(s.whatsapp_stock_phone).length ? s.whatsapp_stock_phone : s.whatsapp_general_phone;
           } else if (templateName === 'pos_cash_high_alert') {
-            targetPhone = s.whatsapp_cash_phone || s.whatsapp_general_phone;
+            rawField = parsePhoneList(s.whatsapp_cash_phone).length ? s.whatsapp_cash_phone : s.whatsapp_general_phone;
           } else if (templateName === 'pos_shift_close_alert') {
-            targetPhone = s.whatsapp_closing_phone || s.whatsapp_general_phone;
+            rawField = parsePhoneList(s.whatsapp_closing_phone).length ? s.whatsapp_closing_phone : s.whatsapp_general_phone;
           } else if (templateName === 'pos_sales_summary_hour') {
-            targetPhone = s.whatsapp_reports_phone || s.whatsapp_general_phone;
+            rawField = parsePhoneList(s.whatsapp_reports_phone).length ? s.whatsapp_reports_phone : s.whatsapp_general_phone;
           } else {
-            targetPhone = s.whatsapp_general_phone;
+            rawField = s.whatsapp_general_phone;
           }
+          recipients = parsePhoneList(rawField);
         }
       }
     }
 
-    if (!targetPhone) {
+    if (!recipients.length) {
       return res.status(400).json({
         ok: false,
         error: 'NO_PHONE_CONFIGURED',
-        message: 'No se especificó un número de teléfono ni hay uno guardado en la configuración de alertas para este evento.'
+        message: 'No se especificó un número de teléfono válido ni hay números guardados en la configuración de alertas para este evento.'
       });
     }
 
@@ -2335,12 +2379,42 @@ router.post('/alerts/send-test', posAuth(['ADMIN', 'SUPERVISOR', 'STAFF']), asyn
       finalParams = [eventName, '11:00 PM', '14.800.000', '210', '6.500.000', '8.300.000', 'Cerveza Corona', '165'];
     }
 
-    const waRes = await sendTemplateWhatsApp({
-      to: targetPhone,
-      templateName,
-      templateLanguage: 'es',
-      bodyParameters: finalParams
+    const sendResults = await Promise.allSettled(
+      recipients.map(phone =>
+        sendTemplateWhatsApp({
+          to: phone,
+          templateName,
+          templateLanguage: 'es',
+          bodyParameters: finalParams
+        })
+      )
+    );
+
+    const sentTo = [];
+    const failedTo = [];
+    let firstResult = null;
+    sendResults.forEach((r, idx) => {
+      const phone = recipients[idx];
+      if (r.status === 'fulfilled') {
+        sentTo.push(phone);
+        if (!firstResult) firstResult = r.value;
+      } else {
+        failedTo.push({
+          phone,
+          error: r.reason?.response?.data || r.reason?.message || 'Error desconocido'
+        });
+      }
     });
+
+    if (sentTo.length === 0) {
+      return res.status(500).json({
+        ok: false,
+        error: 'WHATSAPP_ERROR',
+        message: 'No se pudo enviar el mensaje a ninguno de los destinatarios.',
+        recipientsFailed: failedTo,
+        details: failedTo[0]?.error
+      });
+    }
 
     // Registrar en auditoría de alertas
     if (eventId) {
@@ -2351,7 +2425,7 @@ router.post('/alerts/send-test', posAuth(['ADMIN', 'SUPERVISOR', 'STAFF']), asyn
         Number(eventId),
         templateName,
         templateName,
-        JSON.stringify([targetPhone]),
+        JSON.stringify(sentTo),
         JSON.stringify({
           bodyParameters: finalParams,
           productId: productId ? String(productId) : null,
@@ -2363,10 +2437,14 @@ router.post('/alerts/send-test', posAuth(['ADMIN', 'SUPERVISOR', 'STAFF']), asyn
 
     res.json({
       ok: true,
-      message: 'Mensaje de WhatsApp enviado exitosamente.',
-      recipientPhone: targetPhone,
+      message: failedTo.length
+        ? `Enviado a ${sentTo.length} destinatario(s), falló en ${failedTo.length}.`
+        : `Mensaje de WhatsApp enviado exitosamente a ${sentTo.length} destinatario(s).`,
+      recipientPhone: sentTo.join(', '),
+      recipientsSent: sentTo,
+      recipientsFailed: failedTo,
       parametersSent: finalParams,
-      result: waRes
+      result: firstResult
     });
   } catch (err) {
     console.error('Error enviando WhatsApp POS:', err.response?.data || err.message);
@@ -2427,12 +2505,6 @@ router.put('/settings/:eventId', posAuth(['ADMIN', 'SUPERVISOR', 'STAFF']), asyn
       allowNegativeStock
     } = req.body;
 
-    const cleanPhone = (p) => {
-      if (!p) return null;
-      const digits = String(p).replace(/\D/g, '');
-      return digits.length >= 10 ? digits : null;
-    };
-
     const reqWaiterParam = requireWaiterOnSale !== undefined ? Boolean(requireWaiterOnSale) : null;
     const allowNegParam = allowNegativeStock !== undefined ? Boolean(allowNegativeStock) : null;
 
@@ -2469,11 +2541,11 @@ router.put('/settings/:eventId', posAuth(['ADMIN', 'SUPERVISOR', 'STAFF']), asyn
       RETURNING *
     `, [
       Number(eventId),
-      cleanPhone(whatsappGeneralPhone),
-      cleanPhone(whatsappStockPhone),
-      cleanPhone(whatsappCashPhone),
-      cleanPhone(whatsappClosingPhone),
-      cleanPhone(whatsappReportsPhone),
+      formatPhoneListForDb(whatsappGeneralPhone),
+      formatPhoneListForDb(whatsappStockPhone),
+      formatPhoneListForDb(whatsappCashPhone),
+      formatPhoneListForDb(whatsappClosingPhone),
+      formatPhoneListForDb(whatsappReportsPhone),
       Number(cashAlertThresholdCop) || 2000000,
       autoStockAlerts !== undefined ? Boolean(autoStockAlerts) : true,
       autoCashAlerts !== undefined ? Boolean(autoCashAlerts) : true,

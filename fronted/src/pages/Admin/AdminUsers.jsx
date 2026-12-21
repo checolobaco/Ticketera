@@ -43,6 +43,13 @@ export default function AdminUsers({ currentUser }) {
   const [form, setForm] = useState(EMPTY_FORM)
   const [saving, setSaving] = useState(false)
 
+  // Modal Acceso a Eventos (STAFF)
+  const [staffModalUser, setStaffModalUser] = useState(null)
+  const [staffEvents, setStaffEvents] = useState([])
+  const [loadingStaffEvents, setLoadingStaffEvents] = useState(false)
+  const [savingStaffEvents, setSavingStaffEvents] = useState(false)
+  const [staffEventSearch, setStaffEventSearch] = useState('')
+
   const totalAllRoles = Object.values(roleCounts).reduce((acc, n) => acc + Number(n || 0), 0)
   const totalPages = Math.max(1, Math.ceil(total / limit))
 
@@ -185,6 +192,105 @@ export default function AdminUsers({ currentUser }) {
       alert(err.response?.data?.message || err.message)
     } finally {
       setBusyId(null)
+    }
+  }
+
+  const openStaffEventsModal = async (u) => {
+    setStaffModalUser(u)
+    setStaffEvents([])
+    setStaffEventSearch('')
+    setLoadingStaffEvents(true)
+    try {
+      const res = await api.get(`/api/users/${u.id}/staff-events`)
+      if (res.data?.ok) {
+        setStaffEvents(res.data.events || [])
+      }
+    } catch (err) {
+      alert(err.response?.data?.message || err.message || 'Error cargando eventos del usuario.')
+      setStaffModalUser(null)
+    } finally {
+      setLoadingStaffEvents(false)
+    }
+  }
+
+  const toggleStaffEventAccess = (eventId, checked) => {
+    setStaffEvents(prev =>
+      prev.map(ev => {
+        if (ev.id !== eventId) return ev
+        if (checked) {
+          return {
+            ...ev,
+            has_staff_access: true,
+            can_access_taquilla: ev.staff_role ? ev.can_access_taquilla : true,
+            can_edit_event: ev.staff_role ? ev.can_edit_event : false,
+            can_manage_ticket_types: ev.staff_role ? ev.can_manage_ticket_types : false,
+            can_manage_wompi: ev.staff_role ? ev.can_manage_wompi : false
+          }
+        }
+        return { ...ev, has_staff_access: false }
+      })
+    )
+  }
+
+  const toggleStaffEventPermission = (eventId, permKey, checked) => {
+    setStaffEvents(prev =>
+      prev.map(ev => (ev.id === eventId ? { ...ev, [permKey]: checked } : ev))
+    )
+  }
+
+  const filteredStaffEvents = staffEvents.filter(ev => {
+    const q = staffEventSearch.trim().toLowerCase()
+    if (!q) return true
+    return String(ev.id).includes(q) || String(ev.name || '').toLowerCase().includes(q)
+  })
+
+  const selectAllVisibleStaffEvents = () => {
+    const visibleIds = new Set(filteredStaffEvents.map(ev => ev.id))
+    setStaffEvents(prev =>
+      prev.map(ev => {
+        if (!visibleIds.has(ev.id) || ev.has_staff_access) return ev
+        return {
+          ...ev,
+          has_staff_access: true,
+          can_access_taquilla: true,
+          can_edit_event: false,
+          can_manage_ticket_types: false,
+          can_manage_wompi: false
+        }
+      })
+    )
+  }
+
+  const clearAllStaffEvents = () => {
+    setStaffEvents(prev => prev.map(ev => ({ ...ev, has_staff_access: false })))
+  }
+
+  const handleSaveStaffEvents = async () => {
+    if (!staffModalUser) return
+    setSavingStaffEvents(true)
+    setError('')
+    setSuccessMsg('')
+    try {
+      const assignments = staffEvents
+        .filter(ev => ev.has_staff_access)
+        .map(ev => ({
+          eventId: ev.id,
+          canEditEvent: Boolean(ev.can_edit_event),
+          canManageTicketTypes: Boolean(ev.can_manage_ticket_types),
+          canManageWompi: Boolean(ev.can_manage_wompi),
+          canAccessTaquilla: Boolean(ev.can_access_taquilla)
+        }))
+
+      const res = await api.put(`/api/users/${staffModalUser.id}/staff-events`, { assignments })
+      if (res.data?.ok) {
+        setSuccessMsg(`✅ Accesos STAFF de "${staffModalUser.name}" actualizados (${res.data.assignedCount} evento(s)).`)
+        setStaffModalUser(null)
+        fetchUsers()
+      }
+    } catch (err) {
+      alert(err.response?.data?.message || err.message || 'No se pudieron guardar los accesos.')
+    } finally {
+      setSavingStaffEvents(false)
     }
   }
 
@@ -380,6 +486,20 @@ export default function AdminUsers({ currentUser }) {
                           Cambio clave
                         </span>
                       )}
+                      {(Number(u.owned_events_count || 0) > 0 || Number(u.staff_events_count || 0) > 0) && (
+                        <div style={{ marginTop: 3, display: 'flex', gap: 6, flexWrap: 'wrap', fontSize: 11, fontWeight: 600 }}>
+                          {Number(u.owned_events_count || 0) > 0 && (
+                            <span style={{ color: '#92400e', background: '#fef3c7', padding: '1px 6px', borderRadius: 4 }}>
+                              👑 {u.owned_events_count} propio(s)
+                            </span>
+                          )}
+                          {Number(u.staff_events_count || 0) > 0 && (
+                            <span style={{ color: '#1d4ed8', background: '#eff6ff', padding: '1px 6px', borderRadius: 4 }}>
+                              🎟️ {u.staff_events_count} STAFF
+                            </span>
+                          )}
+                        </div>
+                      )}
                     </td>
                     <td style={{ padding: '10px 12px', color: '#334155' }}>{u.email}</td>
                     <td style={{ padding: '10px 12px', color: '#475569', fontSize: 12 }}>
@@ -422,6 +542,26 @@ export default function AdminUsers({ currentUser }) {
                         : '—'}
                     </td>
                     <td style={{ padding: '10px 12px', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                      {u.role === 'STAFF' && (
+                        <button
+                          type="button"
+                          onClick={() => openStaffEventsModal(u)}
+                          disabled={busyId === u.id}
+                          style={{
+                            marginRight: 6,
+                            padding: '4px 10px',
+                            fontSize: 12,
+                            background: '#eff6ff',
+                            color: '#1d4ed8',
+                            border: '1px solid #bfdbfe',
+                            borderRadius: 6,
+                            cursor: 'pointer',
+                            fontWeight: 600
+                          }}
+                        >
+                          🎟️ Eventos ({u.staff_events_count || 0})
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => openEditModal(u)}
@@ -589,6 +729,200 @@ export default function AdminUsers({ currentUser }) {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Acceso a Eventos (Rol STAFF) */}
+      {staffModalUser && (
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 9999, padding: 16 }}>
+          <div style={{ background: '#fff', borderRadius: 16, maxWidth: 640, width: '100%', maxHeight: '90vh', display: 'flex', flexDirection: 'column', padding: 24, boxShadow: '0 20px 40px rgba(0,0,0,0.2)' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, marginBottom: 12 }}>
+              <div>
+                <h3 style={{ margin: 0, fontSize: 19 }}>🎟️ Acceso a Eventos (Rol STAFF)</h3>
+                <div style={{ fontSize: 13, color: '#64748b', marginTop: 4 }}>
+                  <strong>{staffModalUser.name}</strong> • {staffModalUser.email}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setStaffModalUser(null)}
+                disabled={savingStaffEvents}
+                style={{ background: 'none', border: 'none', fontSize: 18, cursor: 'pointer', color: '#64748b' }}
+              >
+                ✕
+              </button>
+            </div>
+
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
+              <input
+                type="text"
+                placeholder="🔍 Buscar evento por nombre o ID..."
+                value={staffEventSearch}
+                onChange={e => setStaffEventSearch(e.target.value)}
+                style={{ flex: 1, minWidth: 200, padding: '8px 10px', borderRadius: 8, border: '1px solid #cbd5e1', fontSize: 13 }}
+              />
+              <button
+                type="button"
+                className="btn-outline"
+                onClick={selectAllVisibleStaffEvents}
+                disabled={loadingStaffEvents || filteredStaffEvents.length === 0}
+                style={{ padding: '6px 10px', fontSize: 12 }}
+              >
+                Seleccionar visibles
+              </button>
+              <button
+                type="button"
+                className="btn-outline"
+                onClick={clearAllStaffEvents}
+                disabled={loadingStaffEvents || staffEvents.length === 0}
+                style={{ padding: '6px 10px', fontSize: 12 }}
+              >
+                Quitar todos
+              </button>
+            </div>
+
+            <div style={{ flex: 1, overflowY: 'auto', border: '1px solid #e2e8f0', borderRadius: 10, padding: 10, minHeight: 200, maxHeight: '52vh', background: '#f8fafc' }}>
+              {loadingStaffEvents ? (
+                <div style={{ textAlign: 'center', padding: 32, color: '#64748b', fontSize: 13 }}>
+                  Cargando eventos...
+                </div>
+              ) : filteredStaffEvents.length === 0 ? (
+                <div style={{ textAlign: 'center', padding: 32, color: '#94a3b8', fontSize: 13 }}>
+                  No hay eventos que coincidan con la búsqueda.
+                </div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  {filteredStaffEvents.map(ev => (
+                    <div
+                      key={ev.id}
+                      style={{
+                        background: '#fff',
+                        border: ev.has_staff_access ? '1px solid #93c5fd' : '1px solid #e2e8f0',
+                        borderRadius: 10,
+                        padding: '10px 12px'
+                      }}
+                    >
+                      <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, cursor: 'pointer' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+                          <input
+                            type="checkbox"
+                            checked={ev.has_staff_access}
+                            onChange={e => toggleStaffEventAccess(ev.id, e.target.checked)}
+                            style={{ width: 17, height: 17, flexShrink: 0 }}
+                          />
+                          <div style={{ minWidth: 0 }}>
+                            <div style={{ fontWeight: 700, fontSize: 14, color: '#0f172a', display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                              <span>#{ev.id} — {ev.name}</span>
+                              {ev.is_owner && (
+                                <span style={{ fontSize: 10, fontWeight: 700, background: '#fef3c7', color: '#92400e', padding: '1px 6px', borderRadius: 4 }}>
+                                  👑 Dueño
+                                </span>
+                              )}
+                            </div>
+                            <div style={{ fontSize: 12, color: '#64748b', marginTop: 2 }}>
+                              {ev.start_datetime
+                                ? new Date(ev.start_datetime).toLocaleString('es-CO', {
+                                    timeZone: 'America/Bogota',
+                                    day: '2-digit',
+                                    month: '2-digit',
+                                    year: 'numeric',
+                                    hour: 'numeric',
+                                    minute: '2-digit',
+                                    hour12: true
+                                  })
+                                : 'Sin fecha definida'}
+                            </div>
+                          </div>
+                        </div>
+                        <span style={{
+                          fontSize: 11,
+                          fontWeight: 700,
+                          padding: '2px 8px',
+                          borderRadius: 999,
+                          background: ev.has_staff_access ? '#dbeafe' : '#f1f5f9',
+                          color: ev.has_staff_access ? '#1e40af' : '#64748b',
+                          whiteSpace: 'nowrap'
+                        }}>
+                          {ev.has_staff_access ? 'Habilitado' : 'Sin acceso'}
+                        </span>
+                      </label>
+
+                      {ev.has_staff_access && (
+                        <div style={{
+                          marginTop: 10,
+                          paddingTop: 8,
+                          borderTop: '1px solid #f1f5f9',
+                          display: 'flex',
+                          flexWrap: 'wrap',
+                          gap: '8px 14px',
+                          paddingLeft: 27,
+                          fontSize: 12,
+                          color: '#334155'
+                        }}>
+                          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, cursor: 'pointer' }}>
+                            <input
+                              type="checkbox"
+                              checked={ev.can_edit_event}
+                              onChange={e => toggleStaffEventPermission(ev.id, 'can_edit_event', e.target.checked)}
+                            />
+                            <span>Editar evento</span>
+                          </label>
+                          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, cursor: 'pointer' }}>
+                            <input
+                              type="checkbox"
+                              checked={ev.can_manage_ticket_types}
+                              onChange={e => toggleStaffEventPermission(ev.id, 'can_manage_ticket_types', e.target.checked)}
+                            />
+                            <span>Tickets</span>
+                          </label>
+                          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, cursor: 'pointer' }}>
+                            <input
+                              type="checkbox"
+                              checked={ev.can_manage_wompi}
+                              onChange={e => toggleStaffEventPermission(ev.id, 'can_manage_wompi', e.target.checked)}
+                            />
+                            <span>Pagos / Wompi</span>
+                          </label>
+                          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, cursor: 'pointer' }}>
+                            <input
+                              type="checkbox"
+                              checked={ev.can_access_taquilla}
+                              onChange={e => toggleStaffEventPermission(ev.id, 'can_access_taquilla', e.target.checked)}
+                            />
+                            <span>Taquilla</span>
+                          </label>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginTop: 14, paddingTop: 12, borderTop: '1px solid #e2e8f0' }}>
+              <span style={{ fontSize: 13, color: '#475569' }}>
+                Eventos habilitados: <strong>{staffEvents.filter(ev => ev.has_staff_access).length}</strong> de <strong>{staffEvents.length}</strong>
+              </span>
+              <div style={{ display: 'flex', gap: 10 }}>
+                <button
+                  type="button"
+                  className="btn-outline"
+                  onClick={() => setStaffModalUser(null)}
+                  disabled={savingStaffEvents}
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  className="btn-primary"
+                  onClick={handleSaveStaffEvents}
+                  disabled={loadingStaffEvents || savingStaffEvents}
+                >
+                  {savingStaffEvents ? 'Guardando...' : 'Guardar Accesos'}
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       )}

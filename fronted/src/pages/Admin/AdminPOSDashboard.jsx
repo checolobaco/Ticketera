@@ -138,6 +138,13 @@ export default function AdminPOSDashboard() {
   })
   const [allowNegativeStock, setAllowNegativeStock] = useState(false)
   const [togglingAllowNegativeStock, setTogglingAllowNegativeStock] = useState(false)
+  const [phoneDrafts, setPhoneDrafts] = useState({
+    whatsapp_general_phone: '',
+    whatsapp_stock_phone: '',
+    whatsapp_cash_phone: '',
+    whatsapp_closing_phone: '',
+    whatsapp_reports_phone: ''
+  })
   const [savingSettings, setSavingSettings] = useState(false)
   const [testingAlert, setTestingAlert] = useState(null)
 
@@ -564,33 +571,165 @@ export default function AdminPOSDashboard() {
     }
   }
 
+  // Helpers para múltiples teléfonos de WhatsApp por tipo de alerta
+  const parsePhoneList = (raw) => {
+    if (!raw) return []
+    const parts = Array.isArray(raw) ? raw : String(raw).split(/[,;\n\r]+/)
+    const seen = new Set()
+    const list = []
+    for (const part of parts) {
+      const digits = String(part || '').replace(/\D/g, '')
+      if (digits.length >= 10 && !seen.has(digits)) {
+        seen.add(digits)
+        list.push(digits)
+      }
+    }
+    return list
+  }
+
+  const addPhoneToSetting = (fieldKey) => {
+    const draftVal = phoneDrafts[fieldKey] || ''
+    const newPhones = parsePhoneList(draftVal)
+    if (!newPhones.length) {
+      alert('Ingresa un número válido de al menos 10 dígitos (ej: 3001234567).')
+      return
+    }
+    setPosSettings(prev => {
+      const merged = parsePhoneList([...parsePhoneList(prev[fieldKey]), ...newPhones])
+      return { ...prev, [fieldKey]: merged.join(',') }
+    })
+    setPhoneDrafts(prev => ({ ...prev, [fieldKey]: '' }))
+  }
+
+  const removePhoneFromSetting = (fieldKey, phoneToRemove) => {
+    setPosSettings(prev => {
+      const next = parsePhoneList(prev[fieldKey]).filter(p => p !== phoneToRemove)
+      return { ...prev, [fieldKey]: next.join(',') }
+    })
+  }
+
+  const renderMultiPhoneEditor = (fieldKey, placeholder, chipBg, chipColor) => {
+    const phones = parsePhoneList(posSettings[fieldKey])
+    return (
+      <div>
+        {phones.length > 0 && (
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 10 }}>
+            {phones.map(ph => (
+              <span
+                key={ph}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  padding: '4px 10px',
+                  borderRadius: 999,
+                  background: chipBg,
+                  color: chipColor,
+                  fontSize: 12,
+                  fontWeight: 700,
+                  border: `1px solid ${chipColor}33`
+                }}
+              >
+                <span>🇨🇴 +57 {ph}</span>
+                <button
+                  type="button"
+                  onClick={() => removePhoneFromSetting(fieldKey, ph)}
+                  title="Quitar número"
+                  style={{
+                    background: 'none',
+                    border: 'none',
+                    color: chipColor,
+                    cursor: 'pointer',
+                    fontWeight: 900,
+                    padding: 0,
+                    lineHeight: 1,
+                    fontSize: 13
+                  }}
+                >
+                  ×
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+          <span style={{ padding: '8px 10px', background: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: 8, fontSize: 13, fontWeight: 600, color: '#475569', whiteSpace: 'nowrap' }}>
+            🇨🇴 +57
+          </span>
+          <input
+            type="tel"
+            placeholder={placeholder}
+            value={phoneDrafts[fieldKey] || ''}
+            onChange={e => setPhoneDrafts(prev => ({ ...prev, [fieldKey]: e.target.value }))}
+            onKeyDown={e => {
+              if (e.key === 'Enter') {
+                e.preventDefault()
+                addPhoneToSetting(fieldKey)
+              }
+            }}
+            style={{ flex: 1, minWidth: 0, padding: '8px 10px', borderRadius: 8, border: '1px solid #cbd5e1', fontSize: 14 }}
+          />
+          <button
+            type="button"
+            onClick={() => addPhoneToSetting(fieldKey)}
+            style={{
+              padding: '8px 12px',
+              borderRadius: 8,
+              border: '1px solid #cbd5e1',
+              background: '#0f172a',
+              color: '#fff',
+              fontSize: 12,
+              fontWeight: 700,
+              cursor: 'pointer',
+              whiteSpace: 'nowrap'
+            }}
+          >
+            + Agregar
+          </button>
+        </div>
+        <div style={{ fontSize: 11, color: '#64748b', marginTop: 6 }}>
+          {phones.length === 0
+            ? 'Sin números asignados (usa el respaldo general si aplica).'
+            : `${phones.length} destinatario(s) configurado(s). También puedes pegar varios separados por coma.`}
+        </div>
+      </div>
+    )
+  }
+
   // Enviar alerta WhatsApp de stock bajo y reposición sugerida
   const handleSendStockWhatsApp = async (prod) => {
-    const configuredPhone = posSettings.whatsapp_stock_phone || posSettings.whatsapp_general_phone
-    let targetPhone = configuredPhone
+    const stockPhones = parsePhoneList(posSettings.whatsapp_stock_phone)
+    const configuredPhones = stockPhones.length ? stockPhones : parsePhoneList(posSettings.whatsapp_general_phone)
+    let targetPhones = configuredPhones
     const whLabel = prod.warehouse_name ? ` (${prod.warehouse_name})` : ''
 
-    if (!configuredPhone) {
-      targetPhone = prompt('No hay teléfono de bodega o general configurado para este evento.\nIngresa el número de WhatsApp (ej: 3001234567):')
-      if (!targetPhone) return
+    if (!configuredPhones.length) {
+      const input = prompt('No hay teléfonos de bodega o general configurados para este evento.\nIngresa uno o varios números de WhatsApp separados por coma (ej: 3001234567):')
+      targetPhones = parsePhoneList(input)
+      if (!targetPhones.length) return
     } else {
-      const confirmSend = confirm(`¿Enviar alerta de reposición de "${prod.name}${whLabel}" al número de bodega configurado (+57 ${configuredPhone})?`)
+      const formattedList = configuredPhones.map(p => `+57 ${p}`).join(', ')
+      const confirmSend = confirm(`¿Enviar alerta de reposición de "${prod.name}${whLabel}" a ${formattedList}?`)
       if (!confirmSend) return
     }
 
     try {
       setLoading(true)
       const res = await api.post('/api/pos/alerts/send-test', {
-        to: targetPhone,
+        to: targetPhones.join(','),
         templateName: 'pos_stock_low_alert',
         eventId,
         productId: prod.id,
         warehouseId: prod.warehouse_id || null
       })
+      const sentList = (res.data.recipientsSent || targetPhones).map(p => `+57 ${p}`).join(', ')
+      const failNote = (res.data.recipientsFailed || []).length
+        ? `\n⚠️ Fallaron: ${res.data.recipientsFailed.map(f => `+57 ${f.phone}`).join(', ')}`
+        : ''
       const stockDetail = prod.warehouse_id
         ? `- Stock en bodega (${prod.warehouse_name}): ${prod.stock_current} und\n- Stock general del evento: ${prod.global_stock_current ?? prod.stock_current} und`
         : `- Stock actual: ${prod.stock_current} und`
-      alert(`✅ Alerta enviada con éxito a +57 ${res.data.recipientPhone || targetPhone}.\n\nParámetros calculados:\n- Producto: ${prod.name}${whLabel}\n${stockDetail}\n- Ritmo: ${prod.prediction?.hourlyRunRate || 0} und/h\n- Sugerido próxima hora: ${prod.prediction?.suggestedNextHourStock || prod.stock_minimum_alert} und`)
+      alert(`✅ Alerta enviada con éxito a: ${sentList}.${failNote}\n\nParámetros calculados:\n- Producto: ${prod.name}${whLabel}\n${stockDetail}\n- Ritmo: ${prod.prediction?.hourlyRunRate || 0} und/h\n- Sugerido próxima hora: ${prod.prediction?.suggestedNextHourStock || prod.stock_minimum_alert} und`)
     } catch (err) {
       alert('Error enviando alerta: ' + (err.response?.data?.message || err.response?.data?.details || err.message))
     } finally {
@@ -603,12 +742,16 @@ export default function AdminPOSDashboard() {
     e.preventDefault()
     try {
       setSavingSettings(true)
+      // Fusionar automáticamente borradores válidos que aún no se agregaron con "+ Agregar"
+      const mergeField = (key) =>
+        parsePhoneList([...parsePhoneList(posSettings[key]), ...parsePhoneList(phoneDrafts[key])]).join(',')
+
       const res = await api.put(`/api/pos/settings/${eventId}`, {
-        whatsappGeneralPhone: posSettings.whatsapp_general_phone,
-        whatsappStockPhone: posSettings.whatsapp_stock_phone,
-        whatsappCashPhone: posSettings.whatsapp_cash_phone,
-        whatsappClosingPhone: posSettings.whatsapp_closing_phone,
-        whatsappReportsPhone: posSettings.whatsapp_reports_phone,
+        whatsappGeneralPhone: mergeField('whatsapp_general_phone'),
+        whatsappStockPhone: mergeField('whatsapp_stock_phone'),
+        whatsappCashPhone: mergeField('whatsapp_cash_phone'),
+        whatsappClosingPhone: mergeField('whatsapp_closing_phone'),
+        whatsappReportsPhone: mergeField('whatsapp_reports_phone'),
         cashAlertThresholdCop: posSettings.cash_alert_threshold_cop,
         autoStockAlerts: posSettings.auto_stock_alerts,
         autoCashAlerts: posSettings.auto_cash_alerts,
@@ -618,6 +761,13 @@ export default function AdminPOSDashboard() {
       })
       if (res.data?.ok) {
         setPosSettings(res.data.settings)
+        setPhoneDrafts({
+          whatsapp_general_phone: '',
+          whatsapp_stock_phone: '',
+          whatsapp_cash_phone: '',
+          whatsapp_closing_phone: '',
+          whatsapp_reports_phone: ''
+        })
         setRequireWaiterOnSale(Boolean(res.data.settings?.require_waiter_on_sale))
         setAllowNegativeStock(Boolean(res.data.settings?.allow_negative_stock))
         setSuccessMsg('✅ Configuración de destinatarios de alertas guardada exitosamente.')
@@ -630,21 +780,28 @@ export default function AdminPOSDashboard() {
   }
 
   // Probar envío de plantilla desde panel de configuración
-  const handleTestAlertFromSettings = async (templateName, defaultPhone) => {
-    const phoneToUse = defaultPhone || posSettings.whatsapp_general_phone
-    if (!phoneToUse) {
-      alert('Debes ingresar un número de teléfono en este campo o en el teléfono principal para enviar la prueba.')
+  const handleTestAlertFromSettings = async (templateName, fieldKey) => {
+    const fieldPhones = parsePhoneList([...parsePhoneList(posSettings[fieldKey]), ...parsePhoneList(phoneDrafts[fieldKey])])
+    const generalPhones = parsePhoneList([...parsePhoneList(posSettings.whatsapp_general_phone), ...parsePhoneList(phoneDrafts.whatsapp_general_phone)])
+    const phonesToUse = fieldPhones.length ? fieldPhones : generalPhones
+
+    if (!phonesToUse.length) {
+      alert('Debes agregar al menos un número de teléfono en este campo o en el respaldo general para enviar la prueba.')
       return
     }
 
     try {
       setTestingAlert(templateName)
       const res = await api.post('/api/pos/alerts/send-test', {
-        to: phoneToUse,
+        to: phonesToUse.join(','),
         templateName,
         eventId
       })
-      alert(`✅ Mensaje de prueba enviado exitosamente a +57 ${res.data.recipientPhone || phoneToUse}.\nPlantilla ejecutada: "${templateName}"`)
+      const sentList = (res.data.recipientsSent || phonesToUse).map(p => `+57 ${p}`).join(', ')
+      const failNote = (res.data.recipientsFailed || []).length
+        ? `\n⚠️ Fallaron: ${res.data.recipientsFailed.map(f => `+57 ${f.phone}`).join(', ')}`
+        : ''
+      alert(`✅ Mensaje de prueba enviado exitosamente a: ${sentList}.${failNote}\nPlantilla ejecutada: "${templateName}"`)
     } catch (err) {
       alert('Error enviando prueba: ' + (err.response?.data?.message || err.response?.data?.details || err.message))
     } finally {
@@ -2108,22 +2265,11 @@ export default function AdminPOSDashboard() {
                 <p style={{ fontSize: 13, color: '#64748b', margin: '0 0 14px 0' }}>
                   Recibe todas las alertas del evento o actúa como respaldo si algún rol no tiene un teléfono específico asignado.
                 </p>
-                <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                  <span style={{ padding: '8px 12px', background: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: 8, fontSize: 14, fontWeight: 600, color: '#475569' }}>
-                    🇨🇴 +57
-                  </span>
-                  <input
-                    type="tel"
-                    placeholder="Ej: 3001234567"
-                    value={posSettings.whatsapp_general_phone || ''}
-                    onChange={e => setPosSettings({ ...posSettings, whatsapp_general_phone: e.target.value })}
-                    style={{ flex: 1, padding: 10, borderRadius: 8, border: '1px solid #cbd5e1', fontSize: 14 }}
-                  />
-                </div>
+                {renderMultiPhoneEditor('whatsapp_general_phone', 'Ej: 3001234567', '#f1f5f9', '#334155')}
                 <div style={{ marginTop: 12, display: 'flex', justifyContent: 'flex-end' }}>
                   <button
                     type="button"
-                    onClick={() => handleTestAlertFromSettings('pos_stock_low_alert', posSettings.whatsapp_general_phone)}
+                    onClick={() => handleTestAlertFromSettings('pos_stock_low_alert', 'whatsapp_general_phone')}
                     disabled={testingAlert !== null}
                     style={{ background: '#f1f5f9', border: '1px solid #cbd5e1', padding: '6px 12px', borderRadius: 6, fontSize: 12, cursor: 'pointer', fontWeight: 600, color: '#334155' }}
                   >
@@ -2145,22 +2291,11 @@ export default function AdminPOSDashboard() {
                 <p style={{ fontSize: 13, color: '#64748b', margin: '0 0 14px 0' }}>
                   Recibe alertas cuando un producto o insumo llega al umbral crítico, con el <strong>sugerido predictivo de la próxima hora</strong>.
                 </p>
-                <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                  <span style={{ padding: '8px 12px', background: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: 8, fontSize: 14, fontWeight: 600, color: '#475569' }}>
-                    🇨🇴 +57
-                  </span>
-                  <input
-                    type="tel"
-                    placeholder="Ej: 3109876543"
-                    value={posSettings.whatsapp_stock_phone || ''}
-                    onChange={e => setPosSettings({ ...posSettings, whatsapp_stock_phone: e.target.value })}
-                    style={{ flex: 1, padding: 10, borderRadius: 8, border: '1px solid #cbd5e1', fontSize: 14 }}
-                  />
-                </div>
+                {renderMultiPhoneEditor('whatsapp_stock_phone', 'Ej: 3109876543', '#fee2e2', '#991b1b')}
                 <div style={{ marginTop: 12, display: 'flex', justifyContent: 'flex-end' }}>
                   <button
                     type="button"
-                    onClick={() => handleTestAlertFromSettings('pos_stock_low_alert', posSettings.whatsapp_stock_phone)}
+                    onClick={() => handleTestAlertFromSettings('pos_stock_low_alert', 'whatsapp_stock_phone')}
                     disabled={testingAlert !== null}
                     style={{ background: '#fee2e2', border: '1px solid #fca5a5', padding: '6px 12px', borderRadius: 6, fontSize: 12, cursor: 'pointer', fontWeight: 600, color: '#991b1b' }}
                   >
@@ -2182,22 +2317,11 @@ export default function AdminPOSDashboard() {
                 <p style={{ fontSize: 13, color: '#64748b', margin: '0 0 14px 0' }}>
                   Recibe alertas inmediatas cuando una caja registradora supera el monto máximo de efectivo en gaveta para realizar arqueos.
                 </p>
-                <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                  <span style={{ padding: '8px 12px', background: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: 8, fontSize: 14, fontWeight: 600, color: '#475569' }}>
-                    🇨🇴 +57
-                  </span>
-                  <input
-                    type="tel"
-                    placeholder="Ej: 3205551234"
-                    value={posSettings.whatsapp_cash_phone || ''}
-                    onChange={e => setPosSettings({ ...posSettings, whatsapp_cash_phone: e.target.value })}
-                    style={{ flex: 1, padding: 10, borderRadius: 8, border: '1px solid #cbd5e1', fontSize: 14 }}
-                  />
-                </div>
+                {renderMultiPhoneEditor('whatsapp_cash_phone', 'Ej: 3205551234', '#fef3c7', '#92400e')}
                 <div style={{ marginTop: 12, display: 'flex', justifyContent: 'flex-end' }}>
                   <button
                     type="button"
-                    onClick={() => handleTestAlertFromSettings('pos_cash_high_alert', posSettings.whatsapp_cash_phone)}
+                    onClick={() => handleTestAlertFromSettings('pos_cash_high_alert', 'whatsapp_cash_phone')}
                     disabled={testingAlert !== null}
                     style={{ background: '#fef3c7', border: '1px solid #fde68a', padding: '6px 12px', borderRadius: 6, fontSize: 12, cursor: 'pointer', fontWeight: 600, color: '#92400e' }}
                   >
@@ -2219,22 +2343,11 @@ export default function AdminPOSDashboard() {
                 <p style={{ fontSize: 13, color: '#64748b', margin: '0 0 14px 0' }}>
                   Recibe el informe de cierre de turno al momento que cualquier cajero realiza su cuadre, con efectivo esperado, contado y diferencias.
                 </p>
-                <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                  <span style={{ padding: '8px 12px', background: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: 8, fontSize: 14, fontWeight: 600, color: '#475569' }}>
-                    🇨🇴 +57
-                  </span>
-                  <input
-                    type="tel"
-                    placeholder="Ej: 3154449876"
-                    value={posSettings.whatsapp_closing_phone || ''}
-                    onChange={e => setPosSettings({ ...posSettings, whatsapp_closing_phone: e.target.value })}
-                    style={{ flex: 1, padding: 10, borderRadius: 8, border: '1px solid #cbd5e1', fontSize: 14 }}
-                  />
-                </div>
+                {renderMultiPhoneEditor('whatsapp_closing_phone', 'Ej: 3154449876', '#e0f2fe', '#075985')}
                 <div style={{ marginTop: 12, display: 'flex', justifyContent: 'flex-end' }}>
                   <button
                     type="button"
-                    onClick={() => handleTestAlertFromSettings('pos_shift_close_alert', posSettings.whatsapp_closing_phone)}
+                    onClick={() => handleTestAlertFromSettings('pos_shift_close_alert', 'whatsapp_closing_phone')}
                     disabled={testingAlert !== null}
                     style={{ background: '#e0f2fe', border: '1px solid #bae6fd', padding: '6px 12px', borderRadius: 6, fontSize: 12, cursor: 'pointer', fontWeight: 600, color: '#0369a1' }}
                   >
@@ -2256,22 +2369,11 @@ export default function AdminPOSDashboard() {
                 <p style={{ fontSize: 13, color: '#64748b', margin: '0 0 14px 0' }}>
                   Recibe resúmenes periódicos de ventas, recaudación total por medios de pago (efectivo vs cashless) y productos más vendidos.
                 </p>
-                <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                  <span style={{ padding: '8px 12px', background: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: 8, fontSize: 14, fontWeight: 600, color: '#475569' }}>
-                    🇨🇴 +57
-                  </span>
-                  <input
-                    type="tel"
-                    placeholder="Ej: 3112223344"
-                    value={posSettings.whatsapp_reports_phone || ''}
-                    onChange={e => setPosSettings({ ...posSettings, whatsapp_reports_phone: e.target.value })}
-                    style={{ flex: 1, padding: 10, borderRadius: 8, border: '1px solid #cbd5e1', fontSize: 14 }}
-                  />
-                </div>
+                {renderMultiPhoneEditor('whatsapp_reports_phone', 'Ej: 3112223344', '#e0e7ff', '#3730a3')}
                 <div style={{ marginTop: 12, display: 'flex', justifyContent: 'flex-end' }}>
                   <button
                     type="button"
-                    onClick={() => handleTestAlertFromSettings('pos_sales_summary_hour', posSettings.whatsapp_reports_phone)}
+                    onClick={() => handleTestAlertFromSettings('pos_sales_summary_hour', 'whatsapp_reports_phone')}
                     disabled={testingAlert !== null}
                     style={{ background: '#e0e7ff', border: '1px solid #c7d2fe', padding: '6px 12px', borderRadius: 6, fontSize: 12, cursor: 'pointer', fontWeight: 600, color: '#4338ca' }}
                   >
