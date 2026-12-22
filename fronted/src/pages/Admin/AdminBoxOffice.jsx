@@ -30,6 +30,20 @@ export default function AdminBoxOffice() {
   const [customerEmail, setCustomerEmail] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
+  const [toastMsg, setToastMsg] = useState(null); // { type: 'success' | 'error', text: string }
+
+  useEffect(() => {
+    if (errorMsg) {
+      setToastMsg({ type: 'error', text: errorMsg });
+    } else if (successMsg) {
+      setToastMsg({ type: 'success', text: successMsg });
+    } else {
+      setToastMsg(null);
+      return;
+    }
+    const timer = setTimeout(() => setToastMsg(null), 6000);
+    return () => clearTimeout(timer);
+  }, [successMsg, errorMsg]);
 
   // Cuadre y recogidas de efectivo de Taquilla
   const [cashSummary, setCashSummary] = useState(null);
@@ -427,9 +441,6 @@ export default function AdminBoxOffice() {
           </div>
         )}
 
-        {errorMsg && <div style={{ background: '#FEE2E2', color: '#B91C1C', padding: 12, borderRadius: 8, marginBottom: 16, fontSize: 13 }}>{errorMsg}</div>}
-        {successMsg && <div style={{ background: '#D1FAE5', color: '#065F46', padding: 12, borderRadius: 8, marginBottom: 16, fontSize: 13 }}>{successMsg}</div>}
-
         <div style={{ background: '#FFF', padding: '16px 14px', borderRadius: 12, border: '1px solid #E5E7EB', marginBottom: 20, boxSizing: 'border-box' }}>
           <h3 style={{ marginTop: 0, marginBottom: 14 }}>Seleccionar Entradas</h3>
           {visibleTicketTypes.map(t => {
@@ -478,7 +489,26 @@ export default function AdminBoxOffice() {
 
           {paymentMethod === 'EFECTIVO' && (
             <div style={{ marginBottom: 16 }}>
-              <label style={{ display: 'block', marginBottom: 6, fontWeight: 'bold', fontSize: 14 }}>Monto Recibido</label>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                <label style={{ fontWeight: 'bold', fontSize: 14 }}>Monto Recibido</label>
+                {amountReceived !== '' && (
+                  <button
+                    type="button"
+                    onClick={() => setAmountReceived('')}
+                    style={{
+                      background: 'none',
+                      border: 'none',
+                      color: '#64748B',
+                      fontSize: 12,
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                      padding: 0
+                    }}
+                  >
+                    Limpiar
+                  </button>
+                )}
+              </div>
               <input
                 type="number"
                 value={amountReceived}
@@ -486,6 +516,32 @@ export default function AdminBoxOffice() {
                 placeholder="¿Con cuánto pagan?"
                 style={{ width: '100%', padding: 10, borderRadius: 6, border: '1px solid #D1D5DB', fontSize: 14, boxSizing: 'border-box' }}
               />
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 8, marginTop: 8 }}>
+                {[
+                  { label: '$10k', value: 10000 },
+                  { label: '$20k', value: 20000 },
+                  { label: '$50k', value: 50000 },
+                  { label: '$100k', value: 100000 }
+                ].map(b => (
+                  <button
+                    key={b.value}
+                    type="button"
+                    onClick={() => setAmountReceived(prev => String((Number(prev) || 0) + b.value))}
+                    style={{
+                      padding: '8px 6px',
+                      borderRadius: 8,
+                      border: '1px solid #CBD5E1',
+                      background: '#F8FAFC',
+                      color: '#0F172A',
+                      fontWeight: 700,
+                      fontSize: 13,
+                      cursor: 'pointer'
+                    }}
+                  >
+                    {b.label}
+                  </button>
+                ))}
+              </div>
               {amountReceived && Number(amountReceived) > totalPesos && (
                 <div style={{ marginTop: 8, color: '#059669', fontWeight: 'bold', fontSize: 17 }}>
                   Vueltas / Cambio: ${change.toLocaleString('es-CO')}
@@ -532,6 +588,64 @@ export default function AdminBoxOffice() {
             >
               {processing ? 'Procesando...' : '📱 Cobrar y Enviar Entradas'}
             </button>
+
+            {errorMsg && (
+              <div
+                role="alert"
+                style={{
+                  background: '#FEE2E2',
+                  border: '1px solid #FCA5A5',
+                  color: '#991B1B',
+                  padding: '11px 12px',
+                  borderRadius: 10,
+                  fontSize: 13.5,
+                  fontWeight: 600,
+                  display: 'flex',
+                  alignItems: 'flex-start',
+                  justifyContent: 'space-between',
+                  gap: 10
+                }}
+              >
+                <span>❌ {errorMsg}</span>
+                <button
+                  type="button"
+                  onClick={() => setErrorMsg('')}
+                  aria-label="Cerrar mensaje"
+                  style={{ background: 'none', border: 'none', color: '#991B1B', fontWeight: 800, fontSize: 15, cursor: 'pointer', padding: 0, lineHeight: 1, flexShrink: 0 }}
+                >
+                  ✕
+                </button>
+              </div>
+            )}
+
+            {successMsg && (
+              <div
+                role="status"
+                style={{
+                  background: '#D1FAE5',
+                  border: '1px solid #6EE7B7',
+                  color: '#065F46',
+                  padding: '11px 12px',
+                  borderRadius: 10,
+                  fontSize: 13.5,
+                  fontWeight: 600,
+                  display: 'flex',
+                  alignItems: 'flex-start',
+                  justifyContent: 'space-between',
+                  gap: 10
+                }}
+              >
+                <span>✅ {successMsg}</span>
+                <button
+                  type="button"
+                  onClick={() => setSuccessMsg('')}
+                  aria-label="Cerrar mensaje"
+                  style={{ background: 'none', border: 'none', color: '#065F46', fontWeight: 800, fontSize: 15, cursor: 'pointer', padding: 0, lineHeight: 1, flexShrink: 0 }}
+                >
+                  ✕
+                </button>
+              </div>
+            )}
           </div>
         </div>
 
@@ -629,11 +743,11 @@ export default function AdminBoxOffice() {
               if (res.data?.ok) {
                 syncWaConfig(res.data.whatsapp);
                 setNewWaPhone('');
-                alert('✅ Configuración de Alertas WhatsApp de Taquilla guardada.');
+                alert('✅ Configuración de Alertas de Taquilla guardada.');
                 loadCashSummary();
               }
             } catch (err) {
-              alert('Error guardando configuración WhatsApp de Taquilla: ' + (err.response?.data?.error || err.message));
+              alert('Error guardando configuración Alertas de Taquilla: ' + (err.response?.data?.error || err.message));
             } finally {
               setSavingWaConfig(false);
             }
@@ -649,7 +763,7 @@ export default function AdminBoxOffice() {
             } else {
               const amountPreview = Number(pickupForm.pickupAmountCop || expectedForForm || 0);
               const listText = configured.map(p => `+57 ${p}`).join(', ');
-              if (!confirm(`¿Enviar alerta WhatsApp de recogida de efectivo ($${amountPreview.toLocaleString('es-CO')} COP) usando la plantilla "pos_cash_high_alert" a: ${listText}?`)) {
+              if (!confirm(`¿Enviar alerta de recogida de efectivo ($${amountPreview.toLocaleString('es-CO')} COP) " a: ${listText}?`)) {
                 return;
               }
             }
@@ -665,7 +779,7 @@ export default function AdminBoxOffice() {
               const failNote = (res.data?.recipientsFailed || []).length
                 ? `\n⚠️ Fallaron: ${res.data.recipientsFailed.map(f => `+57 ${f.phone}`).join(', ')}`
                 : '';
-              alert(`✅ Alerta de recogida enviada por WhatsApp a: ${sentList}.${failNote}`);
+              alert(`✅ Alerta de recogida enviada por : ${sentList}.${failNote}`);
             } catch (err) {
               alert('Error enviando alerta WhatsApp: ' + (err.response?.data?.error || err.message));
             } finally {
@@ -716,9 +830,9 @@ export default function AdminBoxOffice() {
             <div style={{ background: '#FFF', padding: '16px 14px', borderRadius: 12, border: exceedsThreshold ? '2px solid #F59E0B' : '1px solid #E5E7EB', marginBottom: 80, boxSizing: 'border-box' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 14 }}>
                 <div>
-                  <h3 style={{ margin: 0 }}>💵 Cuadre y Recogidas de Efectivo</h3>
+                  <h3 style={{ margin: 0 }}>Cuadre y Recogidas de Efectivo</h3>
                   <div style={{ fontSize: 12, color: '#64748B', marginTop: 2 }}>
-                    Control de efectivo en taquilla y alertas por WhatsApp (plantilla <code>pos_cash_high_alert</code>).
+                    Control de efectivo en taquilla y alertas
                   </div>
                 </div>
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -735,7 +849,7 @@ export default function AdminBoxOffice() {
                         background: (waInfo.recipients || []).length === 0 ? '#FFFBEB' : undefined
                       }}
                     >
-                      ⚙️ Alertas WhatsApp ({(waInfo.recipients || []).length})
+                      ⚙️ Alertas ({(waInfo.recipients || []).length})
                     </button>
                   )}
                   <button
@@ -762,7 +876,7 @@ export default function AdminBoxOffice() {
                       cursor: sendingCashAlert ? 'wait' : 'pointer'
                     }}
                   >
-                    {sendingCashAlert ? 'Enviando...' : '📲 Solicitar Recogida WhatsApp'}
+                    {sendingCashAlert ? 'Enviando...' : '📲 Solicitar Recogida '}
                   </button>
                 </div>
               </div>
@@ -787,7 +901,7 @@ export default function AdminBoxOffice() {
                 >
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 6 }}>
                     <div style={{ fontWeight: 700, fontSize: 13.5, color: '#166534' }}>
-                      📲 Configuración de Alertas WhatsApp de Taquilla
+                      Configuración de Alertas de Taquilla
                     </div>
                     {showWaConfig && (waInfo.recipients || []).length > 0 && (
                       <button
@@ -799,10 +913,11 @@ export default function AdminBoxOffice() {
                       </button>
                     )}
                   </div>
+                  {/*
                   <div style={{ fontSize: 11.5, color: '#15803D', marginBottom: 10 }}>
                     Estos destinatarios y umbral son <strong>exclusivos de Taquilla</strong> e independientes de las alertas del POS Barra.
                   </div>
-
+                    */}
                   {/* Chips de teléfonos */}
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 8 }}>
                     {waBoxOfficeConfig.phones.length === 0 ? (
@@ -1065,7 +1180,7 @@ export default function AdminBoxOffice() {
                     style={{ width: 16, height: 16 }}
                   />
                   <span>
-                    Enviar alerta por WhatsApp al registrar ({(waInfo.recipients || []).length > 0
+                    Enviar alerta al registrar ({(waInfo.recipients || []).length > 0
                       ? `${waInfo.recipients.length} destinatario(s) de Alertas WhatsApp de Taquilla`
                       : 'sin números configurados aún en Alertas WhatsApp de Taquilla'})
                   </span>
@@ -1143,6 +1258,53 @@ export default function AdminBoxOffice() {
         })()}
 
       </div>
+
+      {toastMsg && (
+        <div
+          role={toastMsg.type === 'error' ? 'alert' : 'status'}
+          style={{
+            position: 'fixed',
+            top: 16,
+            left: '50%',
+            transform: 'translateX(-50%)',
+            zIndex: 9999,
+            width: 'min(92vw, 560px)',
+            background: toastMsg.type === 'error' ? '#FEE2E2' : '#D1FAE5',
+            border: `2px solid ${toastMsg.type === 'error' ? '#F87171' : '#34D399'}`,
+            color: toastMsg.type === 'error' ? '#991B1B' : '#065F46',
+            padding: '12px 14px',
+            borderRadius: 12,
+            boxShadow: '0 10px 25px rgba(0,0,0,0.18)',
+            fontSize: 13.5,
+            fontWeight: 700,
+            display: 'flex',
+            alignItems: 'flex-start',
+            justifyContent: 'space-between',
+            gap: 10,
+            boxSizing: 'border-box'
+          }}
+        >
+          <span>{toastMsg.type === 'error' ? '❌ ' : '✅ '}{toastMsg.text}</span>
+          <button
+            type="button"
+            onClick={() => setToastMsg(null)}
+            aria-label="Cerrar notificación"
+            style={{
+              background: 'none',
+              border: 'none',
+              color: toastMsg.type === 'error' ? '#991B1B' : '#065F46',
+              fontWeight: 800,
+              fontSize: 16,
+              cursor: 'pointer',
+              padding: 0,
+              lineHeight: 1,
+              flexShrink: 0
+            }}
+          >
+            ✕
+          </button>
+        </div>
+      )}
     </div>
   );
 }
