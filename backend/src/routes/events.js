@@ -178,7 +178,7 @@ router.get('/:id(\\d+)', optionalAuth, async (req, res) => {
   try {
     const { id } = req.params;
 
-    const isAdminOrStaff = req.user && ['ADMIN', 'STAFF'].includes(req.user.role);
+    const isAdminOrStaff = req.user && ['ADMIN', 'STAFF', 'TAQUILLA_STAFF'].includes(req.user.role);
 
     const q = `
       SELECT e.*, v.name as venue_name

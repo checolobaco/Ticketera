@@ -56,7 +56,7 @@ async function ensureRolesConstraint(runner = db) {
       ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check;
       ALTER TABLE users
         ADD CONSTRAINT users_role_check
-        CHECK (role IN ('ADMIN', 'STAFF', 'CLIENT', 'BAR_STAFF', 'SUPERVISOR', 'PARKING_STAFF'));
+        CHECK (role IN ('ADMIN', 'STAFF', 'CLIENT', 'BAR_STAFF', 'SUPERVISOR', 'PARKING_STAFF', 'TAQUILLA_STAFF'));
     END $$;
   `;
   await execSafeStatements(runner, 'constraint users_role_check', [sql]);
@@ -388,13 +388,16 @@ async function ensurePosSchema(runner = db) {
       whatsapp_stock_phone     TEXT,
       whatsapp_cash_phone      TEXT,
       whatsapp_closing_phone   TEXT,
-      whatsapp_reports_phone   TEXT,
-      cash_alert_threshold_cop INT DEFAULT 2000000,
-      auto_stock_alerts        BOOLEAN DEFAULT true,
-      auto_cash_alerts         BOOLEAN DEFAULT true,
-      auto_closing_alerts      BOOLEAN DEFAULT true,
-      require_waiter_on_sale   BOOLEAN NOT NULL DEFAULT false,
-      allow_negative_stock     BOOLEAN NOT NULL DEFAULT false,
+      whatsapp_reports_phone            TEXT,
+      cash_alert_threshold_cop          INT DEFAULT 2000000,
+      auto_stock_alerts                 BOOLEAN DEFAULT true,
+      auto_cash_alerts                  BOOLEAN DEFAULT true,
+      auto_closing_alerts               BOOLEAN DEFAULT true,
+      whatsapp_boxoffice_cash_phone     TEXT,
+      boxoffice_cash_alert_threshold_cop INT DEFAULT 2000000,
+      auto_boxoffice_cash_alerts        BOOLEAN DEFAULT true,
+      require_waiter_on_sale            BOOLEAN NOT NULL DEFAULT false,
+      allow_negative_stock              BOOLEAN NOT NULL DEFAULT false,
       created_at               TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       updated_at               TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       CONSTRAINT uq_pos_settings_event UNIQUE (event_id)
@@ -406,10 +409,39 @@ async function ensurePosSchema(runner = db) {
     `ALTER TABLE pos_settings ALTER COLUMN whatsapp_reports_phone TYPE TEXT;`,
     `ALTER TABLE pos_settings ADD COLUMN IF NOT EXISTS require_waiter_on_sale BOOLEAN NOT NULL DEFAULT false;`,
     `ALTER TABLE pos_settings ADD COLUMN IF NOT EXISTS allow_negative_stock BOOLEAN NOT NULL DEFAULT false;`,
+    `ALTER TABLE pos_settings ADD COLUMN IF NOT EXISTS whatsapp_boxoffice_cash_phone TEXT;`,
+    `ALTER TABLE pos_settings ADD COLUMN IF NOT EXISTS boxoffice_cash_alert_threshold_cop INT DEFAULT 2000000;`,
+    `ALTER TABLE pos_settings ADD COLUMN IF NOT EXISTS auto_boxoffice_cash_alerts BOOLEAN DEFAULT true;`,
     `CREATE INDEX IF NOT EXISTS idx_pos_settings_event ON pos_settings(event_id);`
   ];
 
   await execSafeStatements(runner, 'esquema POS', statements);
+}
+
+async function ensureBoxOfficeCashSchema(runner = db) {
+  const statements = [
+    `CREATE TABLE IF NOT EXISTS boxoffice_cash_pickups (
+      id                  BIGSERIAL PRIMARY KEY,
+      event_id            INTEGER NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+      cashier_user_id     INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      recorded_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      expected_cash_cents BIGINT NOT NULL DEFAULT 0,
+      counted_cash_cents  BIGINT NOT NULL DEFAULT 0,
+      pickup_amount_cents BIGINT NOT NULL DEFAULT 0,
+      difference_cents    BIGINT NOT NULL DEFAULT 0,
+      status              VARCHAR(20) NOT NULL DEFAULT 'CUADRADO',
+      notes               TEXT,
+      whatsapp_notified   BOOLEAN NOT NULL DEFAULT false,
+      created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );`,
+    `CREATE INDEX IF NOT EXISTS idx_boxoffice_pickups_event ON boxoffice_cash_pickups(event_id, created_at DESC);`,
+    `CREATE INDEX IF NOT EXISTS idx_boxoffice_pickups_cashier ON boxoffice_cash_pickups(event_id, cashier_user_id);`,
+    `ALTER TABLE pos_settings ADD COLUMN IF NOT EXISTS whatsapp_boxoffice_cash_phone TEXT;`,
+    `ALTER TABLE pos_settings ADD COLUMN IF NOT EXISTS boxoffice_cash_alert_threshold_cop INT DEFAULT 2000000;`,
+    `ALTER TABLE pos_settings ADD COLUMN IF NOT EXISTS auto_boxoffice_cash_alerts BOOLEAN DEFAULT true;`
+  ];
+
+  await execSafeStatements(runner, 'cuadres y recogidas taquilla', statements);
 }
 
 async function runAutoMigrations(runner = db) {
@@ -449,6 +481,9 @@ async function runAutoMigrations(runner = db) {
 
   // 5. Módulo POS completo (productos, bodegas, meseros, cajas, cierres, pagos mixtos, RFID, settings)
   await ensurePosSchema(runner);
+
+  // 5.1 Cuadres y recogidas de efectivo de Taquilla
+  await ensureBoxOfficeCashSchema(runner);
 
   // 6. Leer y ejecutar archivos .sql en /sql si existen (omitiendo sync manual con prefijo public.)
   if (runner === db) {
@@ -493,5 +528,6 @@ module.exports = {
   ensureRequiredColumns,
   ensureRolesConstraint,
   ensurePalcosAndAbonosSchema,
-  ensurePosSchema
+  ensurePosSchema,
+  ensureBoxOfficeCashSchema
 };

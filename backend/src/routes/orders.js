@@ -16,7 +16,7 @@ const { logAdminAction } = require('../services/auditService');
 const multer = require('multer');
 const { S3Client, PutObjectCommand } = require('@aws-sdk/client-s3');
 const nodeCrypto = require('crypto');
-const { sendTicketsWhatsAppForOrder, sendInstallmentApprovedWhatsApp } = require('../services/whatsappService');
+const { sendTicketsWhatsAppForOrder, sendInstallmentApprovedWhatsApp, sendTemplateWhatsApp } = require('../services/whatsappService');
 const { checkEventAccess, getOrderEventId } = require('../services/eventAccessService');
 
 
@@ -371,8 +371,18 @@ async function uploadReceiptToR2({ client, orderId, file }) {
 
 // POST /api/orders
 // Crea una orden "PAID" y genera tickets asociados (Soporta usuario autenticado e invitado)
+// Si los tickets permiten abonos y se envía un monto parcial, registra el abono inicial,
+// envía recibo/WhatsApp y NO genera QR hasta completar el 100%.
 router.post('/', optionalAuth, async (req, res) => {
-  const { customer, items, promoCode } = req.body;
+  const {
+    customer,
+    items,
+    promoCode,
+    abonoAmountPesos,
+    abono_amount_pesos,
+    abonoAmountCents,
+    abono_amount_cents
+  } = req.body;
 
   // Validar datos básicos del cliente
   if (!customer || !customer.name || !customer.email || !customer.cc) {
@@ -440,10 +450,202 @@ router.post('/', optionalAuth, async (req, res) => {
     const totalCents = Math.max(0, subtotalCents - discountCents);
     const totalPesos = Math.round(totalCents / 100);
 
-    const reference = `CT-${Date.now()}-${String(userId).padStart(4, '0')}`
+    const rawAbonoCents = abonoAmountCents ?? abono_amount_cents;
+    const rawAbonoPesos = abonoAmountPesos ?? abono_amount_pesos;
+    const hasExplicitAbono =
+      (rawAbonoCents !== undefined && rawAbonoCents !== null && rawAbonoCents !== '') ||
+      (rawAbonoPesos !== undefined && rawAbonoPesos !== null && rawAbonoPesos !== '');
 
+    let requestedAbonoCents = totalCents;
+    if (rawAbonoCents !== undefined && rawAbonoCents !== null && rawAbonoCents !== '') {
+      requestedAbonoCents = Math.round(Number(rawAbonoCents));
+    } else if (rawAbonoPesos !== undefined && rawAbonoPesos !== null && rawAbonoPesos !== '') {
+      requestedAbonoCents = Math.round(Number(rawAbonoPesos) * 100);
+    }
 
-    // Crear orden (por ahora siempre PAID)
+    if (
+      hasExplicitAbono &&
+      (!Number.isFinite(requestedAbonoCents) || requestedAbonoCents <= 0 || requestedAbonoCents > totalCents)
+    ) {
+      throw new Error('INVALID_ABONO_AMOUNT');
+    }
+
+    const isInstallment = Number.isFinite(requestedAbonoCents) && requestedAbonoCents < totalCents;
+    if (isInstallment) {
+      if (!typeRows.every(t => Boolean(t.allow_installments))) {
+        throw new Error('INSTALLMENTS_NOT_ALLOWED');
+      }
+      const minInitialCents = Math.max(0, ...typeRows.map(t => Number(t.min_initial_abono_cents || 0)));
+      if (requestedAbonoCents < minInitialCents) {
+        throw new Error('INVALID_ABONO_AMOUNT');
+      }
+    }
+
+    const reference = `CT-${Date.now()}-${String(userId).padStart(4, '0')}`;
+
+    // Flujo de ABONOS (pago parcial): registrar orden en WAITING_PAYMENT / PARTIAL y NO generar QR
+    if (isInstallment) {
+      let buyerUserId = ownerUserId;
+      if (req.user?.id) {
+        const buyerUser = await findOrCreateGuestUser({
+          name: customer.name,
+          email: customer.email,
+          phone: customer.phone,
+          cc: customer.cc,
+          eventId
+        });
+        buyerUserId = buyerUser.id;
+      }
+
+      const remainingBalanceCents = Math.max(0, totalCents - requestedAbonoCents);
+
+      const { rows: [order] } = await client.query(
+        `INSERT INTO orders
+        (
+          user_id,
+          status,
+          total_cents,
+          total_pesos,
+          created_by_user_id,
+          payment_provider,
+          payment_reference,
+          payment_status,
+          payment_amount_cents,
+          payment_currency,
+          buyer_name,
+          buyer_email,
+          buyer_phone,
+          buyer_cc,
+          promo_code_id,
+          promo_code,
+          promo_discount_cents,
+          is_guest_checkout,
+          is_installment_payment,
+          total_paid_cents,
+          remaining_balance_cents,
+          installment_status
+        )
+        VALUES
+        (
+          $1, 'WAITING_PAYMENT',
+          $2, $3, $4,
+          'MANUAL', $5, 'PARTIAL',
+          $6::int, 'COP',
+          $7, $8, $9, $10,
+          $11, $12, $13, $14,
+          true, $15::numeric, $16::numeric, 'IN_PROGRESS'
+        )
+        RETURNING *`,
+        [
+          buyerUserId,
+          totalCents,
+          totalPesos,
+          createdBy,
+          reference,
+          requestedAbonoCents,
+          customer.name,
+          customer.email,
+          customer.phone || null,
+          customer.cc || null,
+          promo.promoId || null,
+          promo.normalizedCode || null,
+          discountCents,
+          !req.user?.id,
+          requestedAbonoCents,
+          remainingBalanceCents
+        ]
+      );
+
+      for (const item of items) {
+        const qty = Number(item.quantity) || 0;
+        await client.query(
+          `INSERT INTO order_items (order_id, ticket_type_id, quantity)
+           VALUES ($1, $2, $3)`,
+          [order.id, item.ticketTypeId, qty]
+        );
+      }
+
+      if (promo.reservesUsage && promo.promoId) {
+        await client.query(
+          `
+          UPDATE event_promo_codes
+          SET used_count = used_count + 1,
+              updated_at = now()
+          WHERE id = $1
+          `,
+          [promo.promoId]
+        );
+      }
+
+      await client.query(
+        `INSERT INTO order_installments (order_id, amount_cents, payment_method, created_by_user_id, status)
+         VALUES ($1, $2, 'MANUAL', $3, 'APPROVED')`,
+        [order.id, requestedAbonoCents, createdBy]
+      );
+
+      if (req.user?.id) {
+        await logAdminAction({
+          userId: req.user.id,
+          action: 'APPROVE_INSTALLMENT',
+          entityType: 'ORDER',
+          entityId: order.id,
+          details: {
+            abonoCents: requestedAbonoCents,
+            newPaidCents: requestedAbonoCents,
+            remainingBalanceCents,
+            buyerEmail: customer.email,
+            source: 'MANUAL_CONFIRM'
+          },
+          client
+        });
+      }
+
+      const evRes = await client.query(
+        `SELECT name FROM events WHERE id = $1 LIMIT 1`,
+        [eventId]
+      );
+      const eventName = evRes.rows[0]?.name || 'Evento';
+
+      await client.query('COMMIT');
+
+      setImmediate(() => {
+        if (customer.email) {
+          sendInstallmentReceiptEmail(
+            customer.email,
+            customer.name || 'Cliente',
+            eventName,
+            requestedAbonoCents,
+            remainingBalanceCents,
+            'MANUAL',
+            order.id
+          ).catch(mailErr => {
+            console.error(`⚠️ Abono manual orden ${order.id}: falló recibo por correo:`, mailErr.message);
+          });
+        }
+        if (customer.phone) {
+          sendInstallmentApprovedWhatsApp({
+            to: customer.phone,
+            buyerName: customer.name || 'Cliente',
+            eventName,
+            orderId: order.id,
+            amountPaidCents: requestedAbonoCents,
+            remainingBalanceCents
+          }).catch(waErr => {
+            console.error(`⚠️ Abono manual orden ${order.id}: falló WhatsApp:`, waErr.message);
+          });
+        }
+      });
+
+      return res.status(201).json({
+        order,
+        tickets: [],
+        isPartialInstallment: true,
+        abonoCents: requestedAbonoCents,
+        remainingBalanceCents
+      });
+    }
+
+    // Crear orden (pago total -> PAID)
     const orderResult = await client.query(
       `INSERT INTO orders
       (
@@ -1408,8 +1610,49 @@ router.post('/cancel-order/:id', auth(['ADMIN', 'STAFF']), async (req, res) => {
   }
 });
 
+// BOX OFFICE: eventos habilitados para el usuario actual (Taquilla / TAQUILLA_STAFF)
+router.get('/boxoffice/my-events', auth(['ADMIN', 'STAFF', 'TAQUILLA_STAFF']), async (req, res) => {
+  try {
+    const role = req.user.role;
+    const userId = Number(req.user.id);
+
+    let q;
+    let params;
+    if (role === 'ADMIN') {
+      q = `
+        SELECT e.id, e.name, e.start_datetime, e.end_datetime, e.image_url,
+               COALESCE(e.is_boxoffice_enabled, true) AS is_boxoffice_enabled,
+               v.name AS venue_name
+          FROM events e
+          LEFT JOIN venues v ON v.id = e.venue_id
+         ORDER BY e.start_datetime DESC NULLS LAST, e.id DESC
+      `;
+      params = [];
+    } else {
+      q = `
+        SELECT DISTINCT e.id, e.name, e.start_datetime, e.end_datetime, e.image_url,
+               COALESCE(e.is_boxoffice_enabled, true) AS is_boxoffice_enabled,
+               v.name AS venue_name
+          FROM events e
+          LEFT JOIN venues v ON v.id = e.venue_id
+          LEFT JOIN event_staff es ON es.event_id = e.id AND es.user_id = $1
+         WHERE e.created_by_user_id = $1
+            OR (es.user_id = $1 AND COALESCE(es.can_access_taquilla, true) = true)
+         ORDER BY e.start_datetime DESC NULLS LAST, e.id DESC
+      `;
+      params = [userId];
+    }
+
+    const { rows } = await db.query(q, params);
+    return res.json({ ok: true, events: rows });
+  } catch (err) {
+    console.error('Error GET /boxoffice/my-events:', err);
+    return res.status(500).json({ ok: false, error: 'BOXOFFICE_EVENTS_ERROR', message: err.message });
+  }
+});
+
 // BOX OFFICE POS
-router.post('/boxoffice', auth(['ADMIN', 'STAFF']), async (req, res) => {
+router.post('/boxoffice', auth(['ADMIN', 'STAFF', 'TAQUILLA_STAFF']), async (req, res) => {
   const { items, customerPhone, customerEmail, paymentMethod, autoCheckin, amountReceived, eventId } = req.body;
   const userId = req.user.id;
 
@@ -1449,11 +1692,16 @@ router.post('/boxoffice', auth(['ADMIN', 'STAFF']), async (req, res) => {
       // 1. Obtener los tipos de ticket y precios
       const ids = items.map(i => Number(i.ticket_type_id));
       const { rows: types } = await client.query(
-        `SELECT id, price_cents, event_id, entries_per_ticket FROM ticket_types WHERE id = ANY($1::int[])`,
+        `SELECT id, price_cents, event_id, entries_per_ticket, allow_installments FROM ticket_types WHERE id = ANY($1::int[])`,
         [ids]
       );
 
       if (types.length !== ids.length) throw new Error('ticket_type_id inválido');
+      if (types.some(t => Boolean(t.allow_installments))) {
+        const err = new Error('Los tickets habilitados para pago por abonos no están disponibles para venta directa en Taquilla.');
+        err.status = 400;
+        throw err;
+      }
       if (!isAdmin && !isOwner && types.some(t => Number(t.price_cents) <= 0)) {
         const err = new Error('Solo el dueño del evento o un administrador puede generar tickets con valor cero.');
         err.status = 403;
@@ -1603,10 +1851,659 @@ router.post('/boxoffice', auth(['ADMIN', 'STAFF']), async (req, res) => {
       }
     }
 
+    if (paymentMethod === 'CASH') {
+      triggerAutoBoxOfficeCashAlert({
+        eventId: Number(eventId),
+        cashierUserId: Number(userId),
+        cashierName: req.user?.name || req.user?.email || 'Taquillero'
+      });
+    }
+
     res.json({ success: true, ...result, whatsappSent, whatsappError, emailSent, emailError });
   } catch (err) {
     console.error('Error POS BoxOffice:', err);
     res.status(err.status || 500).json({ error: err.message });
+  }
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// CUADRES, RECOGIDAS DE EFECTIVO Y ALERTAS WHATSAPP DE TAQUILLA
+// (Reutiliza la plantilla aprobada `pos_cash_high_alert` con configuración INDEPENDIENTE en `pos_settings`)
+// ─────────────────────────────────────────────────────────────────────────────
+
+function parsePhoneList(raw) {
+  if (!raw) return [];
+  const parts = Array.isArray(raw) ? raw : String(raw).split(/[,;\n\r]+/);
+  const seen = new Set();
+  const list = [];
+  for (const part of parts) {
+    const digits = String(part || '').replace(/\D/g, '');
+    if (digits.length >= 10 && !seen.has(digits)) {
+      seen.add(digits);
+      list.push(digits);
+    }
+  }
+  return list;
+}
+
+function formatPhoneListForDb(raw) {
+  const list = parsePhoneList(raw);
+  return list.length ? list.join(',') : null;
+}
+
+async function getBoxOfficeCashSummary(runner, eventId, { onlyCashierUserId = null } = {}) {
+  const eid = Number(eventId);
+  const filterUid = onlyCashierUserId ? Number(onlyCashierUserId) : null;
+
+  const salesParams = filterUid ? [eid, filterUid] : [eid];
+  const salesUserFilter = filterUid ? ' AND o.created_by_user_id = $2' : '';
+
+  const [salesRes, abonosRes, pickupsAggRes, pickupsListRes, settingsRes] = await Promise.all([
+    // Ventas de taquilla pagadas del evento
+    runner.query(
+      `SELECT o.created_by_user_id AS user_id,
+              u.name AS user_name,
+              u.email AS user_email,
+              o.payment_provider,
+              COUNT(DISTINCT o.id)::int AS orders_count,
+              COALESCE(SUM(o.total_cents), 0)::bigint AS total_cents
+         FROM orders o
+         LEFT JOIN users u ON u.id = o.created_by_user_id
+        WHERE o.status = 'PAID'
+          AND o.payment_provider IN ('CASH', 'DATAFONO', 'TRANSFERENCIA')
+          AND EXISTS (
+            SELECT 1
+              FROM order_items oi
+              JOIN ticket_types tt ON tt.id = oi.ticket_type_id
+             WHERE oi.order_id = o.id AND tt.event_id = $1
+          )${salesUserFilter}
+        GROUP BY o.created_by_user_id, u.name, u.email, o.payment_provider`,
+      salesParams
+    ),
+    // Abonos en efectivo recibidos en taquilla para este evento
+    runner.query(
+      `SELECT oi_inst.created_by_user_id AS user_id,
+              u.name AS user_name,
+              u.email AS user_email,
+              COUNT(DISTINCT oi_inst.id)::int AS abonos_count,
+              COALESCE(SUM(oi_inst.amount_cents), 0)::bigint AS total_cents
+         FROM order_installments oi_inst
+         JOIN orders o ON o.id = oi_inst.order_id
+         LEFT JOIN users u ON u.id = oi_inst.created_by_user_id
+        WHERE oi_inst.status = 'APPROVED'
+          AND oi_inst.payment_method = 'EFECTIVO_TAQUILLA'
+          AND (
+            EXISTS (
+              SELECT 1
+                FROM order_items oi
+                JOIN ticket_types tt ON tt.id = oi.ticket_type_id
+               WHERE oi.order_id = o.id AND tt.event_id = $1
+            )
+            OR EXISTS (
+              SELECT 1
+                FROM event_seats es
+               WHERE es.id = o.seat_id AND es.event_id = $1
+            )
+          )${filterUid ? ' AND oi_inst.created_by_user_id = $2' : ''}
+        GROUP BY oi_inst.created_by_user_id, u.name, u.email`,
+      salesParams
+    ),
+    // Totales de recogidas y diferencias por taquillero
+    runner.query(
+      `SELECT p.cashier_user_id AS user_id,
+              u.name AS user_name,
+              u.email AS user_email,
+              COALESCE(SUM(p.pickup_amount_cents), 0)::bigint AS picked_up_cents,
+              COALESCE(SUM(p.difference_cents), 0)::bigint AS difference_cents
+         FROM boxoffice_cash_pickups p
+         LEFT JOIN users u ON u.id = p.cashier_user_id
+        WHERE p.event_id = $1${filterUid ? ' AND p.cashier_user_id = $2' : ''}
+        GROUP BY p.cashier_user_id, u.name, u.email`,
+      salesParams
+    ),
+    // Historial reciente de recogidas y cuadres
+    runner.query(
+      `SELECT p.*,
+              u_cash.name AS cashier_name,
+              u_cash.email AS cashier_email,
+              u_rec.name AS recorded_by_name,
+              u_rec.email AS recorded_by_email
+         FROM boxoffice_cash_pickups p
+         LEFT JOIN users u_cash ON u_cash.id = p.cashier_user_id
+         LEFT JOIN users u_rec ON u_rec.id = p.recorded_by_user_id
+        WHERE p.event_id = $1${filterUid ? ' AND p.cashier_user_id = $2' : ''}
+        ORDER BY p.created_at DESC
+        LIMIT 100`,
+      salesParams
+    ),
+    runner.query(
+      `SELECT whatsapp_boxoffice_cash_phone, boxoffice_cash_alert_threshold_cop, auto_boxoffice_cash_alerts
+         FROM pos_settings
+        WHERE event_id = $1
+        LIMIT 1`,
+      [eid]
+    )
+  ]);
+
+  const byCashierMap = new Map();
+  const ensureCashier = (uid, name, email) => {
+    const key = uid === null || uid === undefined ? 'general' : String(uid);
+    if (!byCashierMap.has(key)) {
+      byCashierMap.set(key, {
+        user_id: uid === null || uid === undefined ? null : Number(uid),
+        user_name: name || email || (uid ? `Usuario #${uid}` : 'Taquilla General'),
+        user_email: email || null,
+        cash_sales_cents: 0,
+        cash_abonos_cents: 0,
+        datafono_sales_cents: 0,
+        transfer_sales_cents: 0,
+        orders_count: 0,
+        abonos_count: 0,
+        picked_up_cents: 0,
+        difference_cents: 0
+      });
+    }
+    return byCashierMap.get(key);
+  };
+
+  let totalCashSalesCents = 0;
+  let totalCashAbonosCents = 0;
+  let totalDatafonoCents = 0;
+  let totalTransferCents = 0;
+  let totalPickedUpCents = 0;
+  let totalDifferenceCents = 0;
+
+  for (const r of salesRes.rows) {
+    const c = ensureCashier(r.user_id, r.user_name, r.user_email);
+    const amt = Number(r.total_cents || 0);
+    c.orders_count += Number(r.orders_count || 0);
+    if (r.payment_provider === 'CASH') {
+      c.cash_sales_cents += amt;
+      totalCashSalesCents += amt;
+    } else if (r.payment_provider === 'DATAFONO') {
+      c.datafono_sales_cents += amt;
+      totalDatafonoCents += amt;
+    } else if (r.payment_provider === 'TRANSFERENCIA') {
+      c.transfer_sales_cents += amt;
+      totalTransferCents += amt;
+    }
+  }
+
+  for (const r of abonosRes.rows) {
+    const c = ensureCashier(r.user_id, r.user_name, r.user_email);
+    const amt = Number(r.total_cents || 0);
+    c.cash_abonos_cents += amt;
+    c.abonos_count += Number(r.abonos_count || 0);
+    totalCashAbonosCents += amt;
+  }
+
+  for (const r of pickupsAggRes.rows) {
+    const picked = Number(r.picked_up_cents || 0);
+    const diff = Number(r.difference_cents || 0);
+    totalPickedUpCents += picked;
+    totalDifferenceCents += diff;
+    if (r.user_id !== null && r.user_id !== undefined) {
+      const c = ensureCashier(r.user_id, r.user_name, r.user_email);
+      c.picked_up_cents += picked;
+      c.difference_cents += diff;
+    }
+  }
+
+  const byCashier = Array.from(byCashierMap.values()).map(c => {
+    const grossCashCents = c.cash_sales_cents + c.cash_abonos_cents;
+    const settledCents = c.picked_up_cents - c.difference_cents;
+    const onHandCents = grossCashCents - settledCents;
+    return {
+      ...c,
+      gross_cash_cop: Math.round(grossCashCents / 100),
+      cash_sales_cop: Math.round(c.cash_sales_cents / 100),
+      cash_abonos_cop: Math.round(c.cash_abonos_cents / 100),
+      datafono_sales_cop: Math.round(c.datafono_sales_cents / 100),
+      transfer_sales_cop: Math.round(c.transfer_sales_cents / 100),
+      picked_up_cop: Math.round(c.picked_up_cents / 100),
+      difference_cop: Math.round(c.difference_cents / 100),
+      cash_on_hand_cents: onHandCents,
+      cash_on_hand_cop: Math.round(onHandCents / 100)
+    };
+  }).sort((a, b) => b.cash_on_hand_cents - a.cash_on_hand_cents);
+
+  const grossCashCents = totalCashSalesCents + totalCashAbonosCents;
+  const totalSettledCents = totalPickedUpCents - totalDifferenceCents;
+  const cashOnHandCents = grossCashCents - totalSettledCents;
+
+  const settings = settingsRes.rows[0] || {};
+  const recipients = parsePhoneList(settings.whatsapp_boxoffice_cash_phone);
+
+  return {
+    totals: {
+      cash_sales_cents: totalCashSalesCents,
+      cash_sales_cop: Math.round(totalCashSalesCents / 100),
+      cash_abonos_cents: totalCashAbonosCents,
+      cash_abonos_cop: Math.round(totalCashAbonosCents / 100),
+      gross_cash_cents: grossCashCents,
+      gross_cash_cop: Math.round(grossCashCents / 100),
+      datafono_sales_cop: Math.round(totalDatafonoCents / 100),
+      transfer_sales_cop: Math.round(totalTransferCents / 100),
+      picked_up_cents: totalPickedUpCents,
+      picked_up_cop: Math.round(totalPickedUpCents / 100),
+      difference_cents: totalDifferenceCents,
+      difference_cop: Math.round(totalDifferenceCents / 100),
+      cash_on_hand_cents: cashOnHandCents,
+      cash_on_hand_cop: Math.round(cashOnHandCents / 100)
+    },
+    byCashier,
+    pickups: pickupsListRes.rows.map(p => ({
+      ...p,
+      expected_cash_cop: Math.round(Number(p.expected_cash_cents || 0) / 100),
+      counted_cash_cop: Math.round(Number(p.counted_cash_cents || 0) / 100),
+      pickup_amount_cop: Math.round(Number(p.pickup_amount_cents || 0) / 100),
+      difference_cop: Math.round(Number(p.difference_cents || 0) / 100)
+    })),
+    whatsapp: {
+      recipients,
+      whatsapp_boxoffice_cash_phone: settings.whatsapp_boxoffice_cash_phone || '',
+      threshold_cop: Number(settings.boxoffice_cash_alert_threshold_cop ?? 2000000),
+      auto_cash_alerts: settings.auto_boxoffice_cash_alerts !== false
+    }
+  };
+}
+
+async function sendBoxOfficeCashWhatsApp({
+  eventId,
+  pointLabel,
+  cashierName,
+  amountCop,
+  explicitTo = null,
+  alertType = 'boxoffice_cash_pickup_alert',
+  isAuto = false
+}) {
+  const eid = Number(eventId);
+  const [evRes, settingsRes] = await Promise.all([
+    db.query('SELECT name FROM events WHERE id = $1 LIMIT 1', [eid]),
+    db.query('SELECT whatsapp_boxoffice_cash_phone FROM pos_settings WHERE event_id = $1 LIMIT 1', [eid])
+  ]);
+
+  const eventName = evRes.rows[0]?.name || `Evento #${eid}`;
+  const settings = settingsRes.rows[0] || {};
+
+  let recipients = parsePhoneList(explicitTo);
+  if (!recipients.length) {
+    recipients = parsePhoneList(settings.whatsapp_boxoffice_cash_phone);
+  }
+
+  if (!recipients.length) {
+    const err = new Error('No hay números de WhatsApp configurados para alertas de Taquilla. Configúralos en la sección "Alertas WhatsApp de Taquilla".');
+    err.status = 400;
+    err.code = 'NO_PHONE_CONFIGURED';
+    throw err;
+  }
+
+  // Reutiliza la plantilla aprobada del terminal POS: pos_cash_high_alert
+  // 4 parámetros: [Evento, Punto/Caja, Cajero/Responsable, Monto COP]
+  const formattedAmount = Math.round(Number(amountCop || 0)).toLocaleString('es-CO');
+  const bodyParameters = [
+    eventName,
+    pointLabel || 'Taquilla Principal',
+    cashierName || 'Taquillero',
+    formattedAmount
+  ];
+
+  const sendResults = await Promise.allSettled(
+    recipients.map(phone =>
+      sendTemplateWhatsApp({
+        to: phone,
+        templateName: 'pos_cash_high_alert',
+        templateLanguage: 'es',
+        bodyParameters
+      })
+    )
+  );
+
+  const sentTo = [];
+  const failedTo = [];
+  sendResults.forEach((r, idx) => {
+    const phone = recipients[idx];
+    if (r.status === 'fulfilled') {
+      sentTo.push(phone);
+    } else {
+      failedTo.push({
+        phone,
+        error: r.reason?.response?.data || r.reason?.message || 'Error desconocido'
+      });
+    }
+  });
+
+  if (sentTo.length > 0) {
+    await db.query(
+      `INSERT INTO pos_whatsapp_alerts (event_id, alert_type, template_name, recipients, payload, status)
+       VALUES ($1, $2, 'pos_cash_high_alert', $3, $4, 'SENT')`,
+      [
+        eid,
+        alertType,
+        JSON.stringify(sentTo),
+        JSON.stringify({ bodyParameters, pointLabel, cashierName, auto: isAuto })
+      ]
+    ).catch(e => console.warn('No se pudo registrar pos_whatsapp_alerts (taquilla):', e.message));
+  }
+
+  return { sentTo, failedTo, bodyParameters };
+}
+
+async function triggerAutoBoxOfficeCashAlert({ eventId, cashierUserId, cashierName }) {
+  try {
+    const summary = await getBoxOfficeCashSummary(db, eventId, { onlyCashierUserId: null });
+    const { auto_cash_alerts, threshold_cop, recipients } = summary.whatsapp;
+    if (!auto_cash_alerts || !recipients.length || !threshold_cop || threshold_cop <= 0) return;
+
+    const currentCashCop = summary.totals.cash_on_hand_cop;
+    if (currentCashCop < threshold_cop) return;
+
+    // Cooldown de 30 minutos para no repetir alerta automática
+    const recent = await db.query(
+      `SELECT id
+         FROM pos_whatsapp_alerts
+        WHERE event_id = $1
+          AND alert_type = 'boxoffice_cash_high_auto'
+          AND sent_at >= NOW() - INTERVAL '30 minutes'
+        LIMIT 1`,
+      [Number(eventId)]
+    );
+    if (recent.rows.length > 0) return;
+
+    await sendBoxOfficeCashWhatsApp({
+      eventId,
+      pointLabel: 'Taquilla (Recogida Sugerida)',
+      cashierName: cashierName || `Taquillero #${cashierUserId || ''}`,
+      amountCop: currentCashCop,
+      alertType: 'boxoffice_cash_high_auto',
+      isAuto: true
+    });
+  } catch (err) {
+    console.warn('Error en alerta automática de efectivo Taquilla:', err.message);
+  }
+}
+
+/**
+ * GET /api/orders/boxoffice/:eventId/cash-summary
+ * Resumen de efectivo, otros medios, desglose por taquillero e historial de recogidas/cuadres.
+ */
+router.get('/boxoffice/:eventId/cash-summary', auth(['ADMIN', 'STAFF', 'TAQUILLA_STAFF']), async (req, res) => {
+  try {
+    const eventId = Number(req.params.eventId);
+    const access = await checkEventAccess(req.user, eventId, 'can_access_taquilla');
+    if (!access.ok) {
+      return res.status(access.status).json({ error: access.error });
+    }
+
+    const canViewAll = Boolean(access.isAdmin || access.isOwner);
+    const summary = await getBoxOfficeCashSummary(db, eventId, {
+      onlyCashierUserId: canViewAll ? null : Number(req.user.id)
+    });
+
+    res.json({ ok: true, canViewAll, summary });
+  } catch (err) {
+    console.error('Error GET /boxoffice/:eventId/cash-summary:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+/**
+ * PUT /api/orders/boxoffice/:eventId/cash-settings
+ * Guarda configuración independiente de alertas WhatsApp para Taquilla (solo ADMIN o dueño del evento).
+ */
+router.put('/boxoffice/:eventId/cash-settings', auth(['ADMIN', 'STAFF']), async (req, res) => {
+  try {
+    const eventId = Number(req.params.eventId);
+    const access = await checkEventAccess(req.user, eventId);
+    if (!access.ok) {
+      return res.status(access.status).json({ error: access.error });
+    }
+    if (!access.isAdmin && !access.isOwner) {
+      return res.status(403).json({ error: 'Solo el administrador o el dueño del evento puede configurar las alertas de Taquilla.' });
+    }
+
+    const phoneFormatted = formatPhoneListForDb(req.body?.whatsappBoxofficeCashPhone);
+    const rawThreshold = req.body?.boxofficeCashAlertThresholdCop;
+    const threshold = (rawThreshold !== undefined && rawThreshold !== null && String(rawThreshold).trim() !== '')
+      ? Number(rawThreshold)
+      : 2000000;
+    if (!Number.isFinite(threshold) || threshold < 0) {
+      return res.status(400).json({ error: 'El umbral de alerta debe ser un valor numérico mayor o igual a 0.' });
+    }
+    const autoAlerts = req.body?.autoBoxofficeCashAlerts !== undefined
+      ? Boolean(req.body.autoBoxofficeCashAlerts)
+      : true;
+
+    const { rows } = await db.query(
+      `INSERT INTO pos_settings (
+         event_id,
+         whatsapp_boxoffice_cash_phone,
+         boxoffice_cash_alert_threshold_cop,
+         auto_boxoffice_cash_alerts,
+         updated_at
+       )
+       VALUES ($1, $2, $3, $4, NOW())
+       ON CONFLICT (event_id) DO UPDATE SET
+         whatsapp_boxoffice_cash_phone = EXCLUDED.whatsapp_boxoffice_cash_phone,
+         boxoffice_cash_alert_threshold_cop = EXCLUDED.boxoffice_cash_alert_threshold_cop,
+         auto_boxoffice_cash_alerts = EXCLUDED.auto_boxoffice_cash_alerts,
+         updated_at = NOW()
+       RETURNING whatsapp_boxoffice_cash_phone, boxoffice_cash_alert_threshold_cop, auto_boxoffice_cash_alerts`,
+      [eventId, phoneFormatted, Math.round(threshold), autoAlerts]
+    );
+
+    const row = rows[0] || {};
+    return res.json({
+      ok: true,
+      whatsapp: {
+        recipients: parsePhoneList(row.whatsapp_boxoffice_cash_phone),
+        whatsapp_boxoffice_cash_phone: row.whatsapp_boxoffice_cash_phone || '',
+        threshold_cop: Number(row.boxoffice_cash_alert_threshold_cop ?? 2000000),
+        auto_cash_alerts: row.auto_boxoffice_cash_alerts !== false
+      }
+    });
+  } catch (err) {
+    console.error('Error PUT /boxoffice/:eventId/cash-settings:', err);
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+/**
+ * POST /api/orders/boxoffice/:eventId/cash-pickup
+ * Registra una recogida de efectivo o cuadre completo de Taquilla y opcionalmente envía alerta WhatsApp.
+ */
+router.post('/boxoffice/:eventId/cash-pickup', auth(['ADMIN', 'STAFF', 'TAQUILLA_STAFF']), async (req, res) => {
+  try {
+    const eventId = Number(req.params.eventId);
+    const access = await checkEventAccess(req.user, eventId, 'can_access_taquilla');
+    if (!access.ok) {
+      return res.status(access.status).json({ error: access.error });
+    }
+
+    const canViewAll = Boolean(access.isAdmin || access.isOwner);
+    const requestedCashierId = req.body?.cashierUserId ? Number(req.body.cashierUserId) : null;
+    const cashierUserId = canViewAll ? requestedCashierId : Number(req.user.id);
+
+    const pickupCopRaw = req.body?.pickupAmountCop;
+    const pickupCop = Number(pickupCopRaw);
+    if (!Number.isFinite(pickupCop) || pickupCop < 0) {
+      return res.status(400).json({ error: 'El monto a recoger no es válido.' });
+    }
+
+    const hasCounted = req.body?.countedCashCop !== undefined &&
+      req.body?.countedCashCop !== null &&
+      String(req.body.countedCashCop).trim() !== '';
+    const countedCop = hasCounted ? Number(req.body.countedCashCop) : null;
+    if (hasCounted && (!Number.isFinite(countedCop) || countedCop < 0)) {
+      return res.status(400).json({ error: 'El efectivo contado no es válido.' });
+    }
+
+    if (pickupCop === 0 && !hasCounted) {
+      return res.status(400).json({ error: 'Debes indicar un monto a recoger mayor a 0 o el efectivo contado para realizar el cuadre.' });
+    }
+
+    const notes = req.body?.notes ? String(req.body.notes).trim() : null;
+    const notifyWhatsApp = Boolean(req.body?.notifyWhatsApp);
+
+    const saved = await withTransaction(async (client) => {
+      const currentSummary = await getBoxOfficeCashSummary(client, eventId, {
+        onlyCashierUserId: cashierUserId
+      });
+      const expectedCashCents = Number(currentSummary.totals.cash_on_hand_cents || 0);
+      const pickupAmountCents = Math.round(pickupCop * 100);
+      const countedCashCents = hasCounted ? Math.round(countedCop * 100) : expectedCashCents;
+      const differenceCents = hasCounted ? (countedCashCents - expectedCashCents) : 0;
+
+      let status = 'RECOGIDA';
+      if (hasCounted) {
+        if (differenceCents === 0) status = 'CUADRADO';
+        else if (differenceCents > 0) status = 'SOBRANTE';
+        else status = 'FALTANTE';
+      }
+
+      let cashierName = 'Taquilla General';
+      if (cashierUserId) {
+        const uRes = await client.query('SELECT name, email FROM users WHERE id = $1 LIMIT 1', [cashierUserId]);
+        cashierName = uRes.rows[0]?.name || uRes.rows[0]?.email || `Usuario #${cashierUserId}`;
+      }
+
+      const ins = await client.query(
+        `INSERT INTO boxoffice_cash_pickups (
+           event_id,
+           cashier_user_id,
+           recorded_by_user_id,
+           expected_cash_cents,
+           counted_cash_cents,
+           pickup_amount_cents,
+           difference_cents,
+           status,
+           notes,
+           whatsapp_notified
+         )
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,false)
+         RETURNING *`,
+        [
+          eventId,
+          cashierUserId,
+          Number(req.user.id),
+          expectedCashCents,
+          countedCashCents,
+          pickupAmountCents,
+          differenceCents,
+          status,
+          notes
+        ]
+      );
+
+      return { row: ins.rows[0], cashierName, status };
+    });
+
+    let whatsappResult = null;
+    let whatsappError = null;
+
+    if (notifyWhatsApp) {
+      try {
+        const pointLabel = saved.status === 'RECOGIDA'
+          ? 'Taquilla (Recogida Registrada)'
+          : `Taquilla (Cuadre ${saved.status})`;
+        const amountToReport = pickupCop > 0 ? pickupCop : Math.round(Number(saved.row.counted_cash_cents || 0) / 100);
+        whatsappResult = await sendBoxOfficeCashWhatsApp({
+          eventId,
+          pointLabel,
+          cashierName: saved.cashierName,
+          amountCop: amountToReport,
+          explicitTo: req.body?.to || null,
+          alertType: 'boxoffice_cash_pickup_recorded'
+        });
+
+        if (whatsappResult.sentTo.length > 0) {
+          await db.query('UPDATE boxoffice_cash_pickups SET whatsapp_notified = true WHERE id = $1', [saved.row.id]);
+          saved.row.whatsapp_notified = true;
+        }
+      } catch (wErr) {
+        whatsappError = wErr.message;
+      }
+    }
+
+    res.status(201).json({
+      ok: true,
+      pickup: {
+        ...saved.row,
+        expected_cash_cop: Math.round(Number(saved.row.expected_cash_cents || 0) / 100),
+        counted_cash_cop: Math.round(Number(saved.row.counted_cash_cents || 0) / 100),
+        pickup_amount_cop: Math.round(Number(saved.row.pickup_amount_cents || 0) / 100),
+        difference_cop: Math.round(Number(saved.row.difference_cents || 0) / 100)
+      },
+      whatsappResult,
+      whatsappError
+    });
+  } catch (err) {
+    console.error('Error POST /boxoffice/:eventId/cash-pickup:', err);
+    res.status(err.status || 500).json({ error: err.message });
+  }
+});
+
+/**
+ * POST /api/orders/boxoffice/:eventId/cash-alert
+ * Envía alerta manual de recogida de efectivo por WhatsApp reutilizando `pos_cash_high_alert`.
+ */
+router.post('/boxoffice/:eventId/cash-alert', auth(['ADMIN', 'STAFF', 'TAQUILLA_STAFF']), async (req, res) => {
+  try {
+    const eventId = Number(req.params.eventId);
+    const access = await checkEventAccess(req.user, eventId, 'can_access_taquilla');
+    if (!access.ok) {
+      return res.status(access.status).json({ error: access.error });
+    }
+
+    const canViewAll = Boolean(access.isAdmin || access.isOwner);
+    const requestedCashierId = req.body?.cashierUserId ? Number(req.body.cashierUserId) : null;
+    const cashierUserId = canViewAll ? requestedCashierId : Number(req.user.id);
+
+    const summary = await getBoxOfficeCashSummary(db, eventId, {
+      onlyCashierUserId: cashierUserId
+    });
+
+    const explicitAmt = req.body?.amountCop !== undefined && String(req.body.amountCop).trim() !== ''
+      ? Number(req.body.amountCop)
+      : null;
+    const amountCop = (explicitAmt !== null && Number.isFinite(explicitAmt) && explicitAmt >= 0)
+      ? explicitAmt
+      : summary.totals.cash_on_hand_cop;
+
+    let cashierName = req.user?.name || req.user?.email || 'Taquilla';
+    if (cashierUserId) {
+      const uRes = await db.query('SELECT name, email FROM users WHERE id = $1 LIMIT 1', [cashierUserId]);
+      cashierName = uRes.rows[0]?.name || uRes.rows[0]?.email || cashierName;
+    }
+
+    const waResult = await sendBoxOfficeCashWhatsApp({
+      eventId,
+      pointLabel: 'Taquilla (Recogida de Efectivo)',
+      cashierName,
+      amountCop,
+      explicitTo: req.body?.to || null,
+      alertType: 'boxoffice_cash_pickup_alert'
+    });
+
+    if (!waResult.sentTo.length) {
+      return res.status(500).json({
+        ok: false,
+        error: 'No se pudo enviar la alerta a ninguno de los destinatarios.',
+        recipientsFailed: waResult.failedTo
+      });
+    }
+
+    res.json({
+      ok: true,
+      message: `Alerta de recogida enviada a ${waResult.sentTo.length} destinatario(s).`,
+      amountCop,
+      recipientsSent: waResult.sentTo,
+      recipientsFailed: waResult.failedTo,
+      parametersSent: waResult.bodyParameters
+    });
+  } catch (err) {
+    console.error('Error POST /boxoffice/:eventId/cash-alert:', err);
+    res.status(err.status || 500).json({ error: err.message, code: err.code });
   }
 });
 

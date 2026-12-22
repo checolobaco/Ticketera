@@ -648,12 +648,17 @@ const handleCreateReceiptOrder = async () => {
       if (normalizedPromo) {
         payload.promoCode = normalizedPromo
       }
+      if (canUseInstallments && useInstallments && Number(abonoAmountPesos) > 0) {
+        payload.abonoAmountPesos = Number(abonoAmountPesos)
+      }
       const res = await api.post('/api/orders', payload)
       setOrderResult(res.data)
     } catch (err) {
       console.error(err)
       const backendError = err?.response?.data?.error
       const promoErrorMap = {
+        INSTALLMENTS_NOT_ALLOWED: 'Al menos uno de los tickets seleccionados no permite pago por abonos.',
+        INVALID_ABONO_AMOUNT: 'El monto del abono no es válido o no cumple el mínimo inicial.',
         PROMO_CODE_NOT_FOUND: 'El código promocional no existe para este evento.',
         PROMO_CODE_INACTIVE: 'El código promocional está inactivo.',
         PROMO_CODE_NOT_STARTED: 'El código promocional aún no está vigente.',
@@ -662,7 +667,7 @@ const handleCreateReceiptOrder = async () => {
         PROMO_CODE_EXHAUSTED: 'El código promocional ya alcanzó el máximo de usos.',
         PROMO_CODE_INVALID_CONFIG: 'El código promocional está mal configurado.'
       }
-      setError(promoErrorMap[backendError] || 'Error creando la orden')
+      setError(promoErrorMap[backendError] || (backendError ? getErrorMessage(backendError) : 'Error creando la orden'))
       setPaymentMode(null)
     }
   }
@@ -1339,15 +1344,7 @@ const handleCreateReceiptOrder = async () => {
               <div style={{ display: 'flex', gap: 10, marginTop: 10, flexWrap: 'wrap', alignItems: 'center' }}>
                 {canUseManualConfirm && (
                   <button
-                    onClick={() => {
-                      const customerOk = validateForm()
-                      if (!customerOk) return
-                      
-                      handleBuy()
-                      setPaymentMode('manual')
-                    }}
-
-                    
+                    onClick={handleBuy}
                     style={{
                       background: 'transparent',
                       border: '1px solid #9CA3AF',
@@ -1582,7 +1579,93 @@ const handleCreateReceiptOrder = async () => {
         </div>
       )}
 
-      {orderResult && (
+      {orderResult && (() => {
+        const orderObj = orderResult.order || orderResult
+        const ticketsArr = Array.isArray(orderResult.tickets) ? orderResult.tickets : []
+        const isInstallmentReceipt = Boolean(
+          orderResult.isPartialInstallment ||
+          (orderObj?.is_installment_payment &&
+            Number(orderObj?.remaining_balance_cents || 0) > 0 &&
+            ticketsArr.length === 0)
+        )
+
+        if (isInstallmentReceipt) {
+          const totalCop = Number(orderObj?.total_pesos || Math.round(Number(orderObj?.total_cents || 0) / 100))
+          const paidCop = Math.round(Number(orderResult.abonoCents ?? orderObj?.total_paid_cents ?? orderObj?.payment_amount_cents ?? 0) / 100)
+          const remainingCop = Math.round(Number(orderResult.remainingBalanceCents ?? orderObj?.remaining_balance_cents ?? 0) / 100)
+
+          return (
+            <div style={{ marginTop: '20px' }}>
+              <div
+                style={{
+                  background: '#fffbeb',
+                  border: '1px solid #fcd34d',
+                  borderRadius: '16px',
+                  padding: '22px'
+                }}
+              >
+                <h3 style={{ margin: '0 0 8px 0', fontSize: '20px', color: '#92400e' }}>
+                  🧾 Recibo de Abono Registrado
+                </h3>
+                <p style={{ margin: '0 0 16px 0', fontSize: '14px', color: '#78350f' }}>
+                  Orden <strong>#{orderObj?.id}</strong> — Tu abono inicial fue confirmado y descontado del saldo total.
+                </p>
+
+                <div
+                  style={{
+                    background: '#ffffff',
+                    border: '1px solid #fde68a',
+                    borderRadius: '12px',
+                    padding: '16px',
+                    display: 'grid',
+                    gap: '8px',
+                    fontSize: '14px',
+                    color: '#1f2937',
+                    marginBottom: '16px'
+                  }}
+                >
+                  <div><strong>Comprador:</strong> {orderObj?.buyer_name || customer.name || '—'}</div>
+                  <div><strong>Correo:</strong> {orderObj?.buyer_email || customer.email || '—'}</div>
+                  <div><strong>Teléfono:</strong> {orderObj?.buyer_phone || customer.phone || '—'}</div>
+                  <hr style={{ border: 'none', borderTop: '1px solid #f3f4f6', margin: '4px 0' }} />
+                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>
+                    <span>Total de la compra:</span>
+                    <strong>${formatPrice(totalCop)} COP</strong>
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, color: '#15803d' }}>
+                    <span>Abono inicial confirmado:</span>
+                    <strong>${formatPrice(paidCop)} COP</strong>
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, color: '#b45309', fontSize: '16px' }}>
+                    <span>Saldo pendiente:</span>
+                    <strong>${formatPrice(remainingCop)} COP</strong>
+                  </div>
+                </div>
+
+                <div style={{ fontSize: '13px', color: '#78350f', lineHeight: 1.5, marginBottom: '16px' }}>
+                  Al ser un pago parcial, <strong>no se generaron boletos con QR todavía</strong>. Se envió el recibo de abono al correo y WhatsApp del comprador.
+                  Los boletos con QR se generarán automáticamente cuando se complete el 100% del pago (desde <strong>Mis Tickets</strong> o en <strong>Taquilla</strong>).
+                </div>
+
+                <button
+                  type="button"
+                  className="btn-primary"
+                  onClick={() => {
+                    setOrderResult(null)
+                    setPaymentMode(null)
+                    setQuantities({})
+                    setUseInstallments(false)
+                    setAbonoAmountPesos('')
+                  }}
+                >
+                  Registrar otra compra
+                </button>
+              </div>
+            </div>
+          )
+        }
+
+        return (
         <div style={{ marginTop: '20px' }}>
           <div
             style={{
@@ -1732,7 +1815,8 @@ const handleCreateReceiptOrder = async () => {
             ))}
           </div>
         </div>
-      )}
+        )
+      })()}
 
       {/* Drawer Correo Ticket Individual */}
       {emailDrawerOpen && (

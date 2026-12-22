@@ -204,6 +204,7 @@ router.get('/:id/manual-purchase-access', optionalAuth, async (req, res) => {
       SELECT
         e.id,
         e.created_by_user_id,
+        COALESCE(e.is_boxoffice_enabled, true) AS is_boxoffice_enabled,
         COALESCE(epc.enable_manual, false) AS enable_manual,
         COALESCE(epc.enable_wompi, false) AS enable_wompi,
         COALESCE(epc.enable_receipt, false) AS enable_receipt,
@@ -224,7 +225,7 @@ router.get('/:id/manual-purchase-access', optionalAuth, async (req, res) => {
     if (userId) {
       const resStaff = await db.query(
         `
-        SELECT role
+        SELECT role, can_access_taquilla
         FROM event_staff
         WHERE event_id = $1 AND user_id = $2
         LIMIT 1
@@ -237,6 +238,9 @@ router.get('/:id/manual-purchase-access', optionalAuth, async (req, res) => {
     const isAdmin = req.user?.role === 'ADMIN'
     const isOwner = userId ? Number(event.created_by_user_id) === Number(userId) : false
     const isEventStaff = !!staffRows.length && staffRows[0].role === 'STAFF'
+    const canAccessTaquilla = Boolean(
+      isAdmin || isOwner || (isEventStaff && staffRows[0].can_access_taquilla !== false)
+    )
 
     const canConfirmManualPurchase =
       !!event.enable_manual && (isAdmin || isOwner || isEventStaff)
@@ -247,9 +251,11 @@ router.get('/:id/manual-purchase-access', optionalAuth, async (req, res) => {
       enable_wompi: !!event.enable_wompi,
       enable_receipt: !!event.enable_receipt,
       payment_config_active: !!event.payment_config_active,
+      is_boxoffice_enabled: event.is_boxoffice_enabled !== false,
       is_admin: isAdmin,
       is_owner: isOwner,
       is_event_staff: isEventStaff,
+      can_access_taquilla: canAccessTaquilla,
       can_confirm_manual_purchase: canConfirmManualPurchase
     })
   } catch (err) {

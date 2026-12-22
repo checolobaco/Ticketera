@@ -129,7 +129,7 @@ router.post('/orders/:orderId/release', auth(['ADMIN', 'STAFF']), async (req, re
 });
 
 // Add a new installment payment to an order (Taquilla / Admin)
-router.post('/orders/:orderId/installments', auth(['ADMIN', 'STAFF']), async (req, res) => {
+router.post('/orders/:orderId/installments', auth(['ADMIN', 'STAFF', 'TAQUILLA_STAFF']), async (req, res) => {
     try {
         const orderId = Number(String(req.params.orderId || '').trim());
         if (!Number.isInteger(orderId) || orderId <= 0) {
@@ -140,7 +140,11 @@ router.post('/orders/:orderId/installments', auth(['ADMIN', 'STAFF']), async (re
         if (!orderEventId) {
             return res.status(404).json({ error: 'ORDER_NOT_FOUND' });
         }
-        const access = await checkEventAccess(req.user, orderEventId);
+        const access = await checkEventAccess(
+            req.user,
+            orderEventId,
+            req.user.role === 'TAQUILLA_STAFF' ? 'can_access_taquilla' : null
+        );
         if (!access.ok) return res.status(access.status).json({ error: access.error });
 
         const { amount_cents, payment_method } = req.body;

@@ -10,7 +10,8 @@ const ALLOWED_ROLES = [
   'CLIENT',
   'BAR_STAFF',
   'SUPERVISOR',
-  'PARKING_STAFF'
+  'PARKING_STAFF',
+  'TAQUILLA_STAFF'
 ];
 
 // Todas las rutas de gestión de usuarios requieren rol ADMIN

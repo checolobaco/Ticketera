@@ -4,6 +4,7 @@ import api from '../../api'
 const ROLE_OPTIONS = [
   { value: 'ADMIN', label: 'ADMIN (Administrador)', bg: '#fee2e2', color: '#991b1b' },
   { value: 'STAFF', label: 'STAFF (Organizador / Evento)', bg: '#dbeafe', color: '#1e40af' },
+  { value: 'TAQUILLA_STAFF', label: 'TAQUILLA_STAFF (Solo Taquilla)', bg: '#fce7f3', color: '#9d174d' },
   { value: 'SUPERVISOR', label: 'SUPERVISOR (POS)', bg: '#ede9fe', color: '#5b21b6' },
   { value: 'BAR_STAFF', label: 'BAR_STAFF (Terminal Barra)', bg: '#fef3c7', color: '#92400e' },
   { value: 'PARKING_STAFF', label: 'PARKING_STAFF (Parqueadero)', bg: '#e0f2fe', color: '#075985' },
@@ -271,14 +272,15 @@ export default function AdminUsers({ currentUser }) {
     setError('')
     setSuccessMsg('')
     try {
+      const isTaquillaOnly = staffModalUser.role === 'TAQUILLA_STAFF'
       const assignments = staffEvents
         .filter(ev => ev.has_staff_access)
         .map(ev => ({
           eventId: ev.id,
-          canEditEvent: Boolean(ev.can_edit_event),
-          canManageTicketTypes: Boolean(ev.can_manage_ticket_types),
-          canManageWompi: Boolean(ev.can_manage_wompi),
-          canAccessTaquilla: Boolean(ev.can_access_taquilla)
+          canEditEvent: isTaquillaOnly ? false : Boolean(ev.can_edit_event),
+          canManageTicketTypes: isTaquillaOnly ? false : Boolean(ev.can_manage_ticket_types),
+          canManageWompi: isTaquillaOnly ? false : Boolean(ev.can_manage_wompi),
+          canAccessTaquilla: isTaquillaOnly ? true : Boolean(ev.can_access_taquilla)
         }))
 
       const res = await api.put(`/api/users/${staffModalUser.id}/staff-events`, { assignments })
@@ -542,7 +544,7 @@ export default function AdminUsers({ currentUser }) {
                         : '—'}
                     </td>
                     <td style={{ padding: '10px 12px', textAlign: 'right', whiteSpace: 'nowrap' }}>
-                      {u.role === 'STAFF' && (
+                      {(u.role === 'STAFF' || u.role === 'TAQUILLA_STAFF') && (
                         <button
                           type="button"
                           onClick={() => openStaffEventsModal(u)}
@@ -551,9 +553,9 @@ export default function AdminUsers({ currentUser }) {
                             marginRight: 6,
                             padding: '4px 10px',
                             fontSize: 12,
-                            background: '#eff6ff',
-                            color: '#1d4ed8',
-                            border: '1px solid #bfdbfe',
+                            background: u.role === 'TAQUILLA_STAFF' ? '#fdf2f8' : '#eff6ff',
+                            color: u.role === 'TAQUILLA_STAFF' ? '#9d174d' : '#1d4ed8',
+                            border: u.role === 'TAQUILLA_STAFF' ? '1px solid #fbcfe8' : '1px solid #bfdbfe',
                             borderRadius: 6,
                             cursor: 'pointer',
                             fontWeight: 600
@@ -739,10 +741,19 @@ export default function AdminUsers({ currentUser }) {
           <div style={{ background: '#fff', borderRadius: 16, maxWidth: 640, width: '100%', maxHeight: '90vh', display: 'flex', flexDirection: 'column', padding: 24, boxShadow: '0 20px 40px rgba(0,0,0,0.2)' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, marginBottom: 12 }}>
               <div>
-                <h3 style={{ margin: 0, fontSize: 19 }}>🎟️ Acceso a Eventos (Rol STAFF)</h3>
+                <h3 style={{ margin: 0, fontSize: 19 }}>
+                  {staffModalUser.role === 'TAQUILLA_STAFF'
+                    ? '🎟️ Eventos Asignados (Solo Taquilla)'
+                    : '🎟️ Acceso a Eventos (Rol STAFF)'}
+                </h3>
                 <div style={{ fontSize: 13, color: '#64748b', marginTop: 4 }}>
                   <strong>{staffModalUser.name}</strong> • {staffModalUser.email}
                 </div>
+                {staffModalUser.role === 'TAQUILLA_STAFF' && (
+                  <div style={{ marginTop: 8, padding: '6px 10px', borderRadius: 8, background: '#fdf2f8', border: '1px solid #fbcfe8', color: '#9d174d', fontSize: 12 }}>
+                    Este usuario solo podrá ver y operar la <strong>Taquilla</strong> de los eventos marcados aquí.
+                  </div>
+                )}
               </div>
               <button
                 type="button"
@@ -848,7 +859,7 @@ export default function AdminUsers({ currentUser }) {
                         </span>
                       </label>
 
-                      {ev.has_staff_access && (
+                      {ev.has_staff_access && staffModalUser.role !== 'TAQUILLA_STAFF' && (
                         <div style={{
                           marginTop: 10,
                           paddingTop: 8,

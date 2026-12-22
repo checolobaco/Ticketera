@@ -33,6 +33,7 @@ import AdminBoxOffice from './pages/Admin/AdminBoxOffice'
 import AdminPOSDashboard from './pages/Admin/AdminPOSDashboard'
 import AdminPOSTerminal from './pages/Admin/AdminPOSTerminal'
 import BarStaffTerminalHome from './pages/Admin/BarStaffTerminalHome'
+import TaquillaStaffHome from './pages/Admin/TaquillaStaffHome'
 import ProtectedRoute from './components/ProtectedRoute'
 import PublicEventPage from './pages/PublicEventPage';
 import ForcePasswordChangeModal from './components/ForcePasswordChangeModal';
@@ -112,6 +113,10 @@ function AppShell({ user, onLogout, children }) {
                     {user.role === 'BAR_STAFF' ? (
                       <NavLink to="/bar-terminal" className={({ isActive }) => isActive ? 'active' : ''}>
                         ⚡ Terminal Barra
+                      </NavLink>
+                    ) : user.role === 'TAQUILLA_STAFF' ? (
+                      <NavLink to="/taquilla-home" className={({ isActive }) => isActive ? 'active' : ''}>
+                        🎟️ Taquilla
                       </NavLink>
                     ) : (
                       <>
@@ -287,7 +292,13 @@ export default function App() {
   element={
     user ? (
       <Navigate
-        to={sessionStorage.getItem('postLoginRedirect') || '/events'}
+        to={
+          user.role === 'BAR_STAFF'
+            ? '/bar-terminal'
+            : user.role === 'TAQUILLA_STAFF'
+              ? '/taquilla-home'
+              : (sessionStorage.getItem('postLoginRedirect') || '/events')
+        }
         replace
       />
     ) : (
@@ -303,7 +314,13 @@ export default function App() {
   element={
     user ? (
       <Navigate
-        to={sessionStorage.getItem('postLoginRedirect') || '/events'}
+        to={
+          user.role === 'BAR_STAFF'
+            ? '/bar-terminal'
+            : user.role === 'TAQUILLA_STAFF'
+              ? '/taquilla-home'
+              : (sessionStorage.getItem('postLoginRedirect') || '/events')
+        }
         replace
       />
     ) : (
@@ -349,11 +366,13 @@ export default function App() {
         <Route path="/events" element={
           user?.role === 'BAR_STAFF'
             ? <Navigate to="/bar-terminal" replace />
-            : (
-              <ProtectedRoute user={user}>
-                <div className="app-card"><EventsPage /></div>
-              </ProtectedRoute>
-            )
+            : user?.role === 'TAQUILLA_STAFF'
+              ? <Navigate to="/taquilla-home" replace />
+              : (
+                <ProtectedRoute user={user}>
+                  <div className="app-card"><EventsPage /></div>
+                </ProtectedRoute>
+              )
         } />
        
         <Route path="/payment-result" element={
@@ -424,11 +443,19 @@ export default function App() {
           </EventAdminRoute>
         } />
         <Route path="/admin/events/:id/boxoffice" element={
-          <EventAdminRoute user={user} allow={['ADMIN','STAFF']}>
+          <EventAdminRoute user={user} allow={['ADMIN','STAFF','TAQUILLA_STAFF']} requireTaquilla>
             <div className="app-card">
               <AdminBoxOffice />
             </div>
           </EventAdminRoute>
+        } />
+
+        <Route path="/taquilla-home" element={
+          <RoleRoute user={user} allow={['TAQUILLA_STAFF','ADMIN','STAFF']}>
+            <div className="app-card">
+              <TaquillaStaffHome />
+            </div>
+          </RoleRoute>
         } />
 
         <Route path="/admin/events/:id/checkin" element={
@@ -472,7 +499,9 @@ export default function App() {
         <Route path="/my-tickets" element={
           user?.role === 'BAR_STAFF'
             ? <Navigate to="/bar-terminal" replace />
-            : <div className="app-card"><MyTicketsPage /></div>
+            : user?.role === 'TAQUILLA_STAFF'
+              ? <Navigate to="/taquilla-home" replace />
+              : <div className="app-card"><MyTicketsPage /></div>
         } />
 
         <Route path="/admin" element={

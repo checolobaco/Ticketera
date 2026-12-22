@@ -103,6 +103,16 @@ export default function LoginPage({ setUser, onLoginSuccess }) {
           sessionStorage.removeItem('postLoginEventId')
           sessionStorage.removeItem('postLoginShareSlug')
 
+          if (user.role === 'BAR_STAFF') {
+            navigate('/bar-terminal', { replace: true })
+            return
+          }
+
+          if (user.role === 'TAQUILLA_STAFF') {
+            navigate('/taquilla-home', { replace: true })
+            return
+          }
+
           if (postLoginRedirect) {
             navigate(postLoginRedirect, { replace: true })
             return
@@ -110,11 +120,6 @@ export default function LoginPage({ setUser, onLoginSuccess }) {
 
           if (postLoginShareSlug) {
             navigate(`/e/${postLoginShareSlug}`, { replace: true })
-            return
-          }
-
-          if (user.role === 'BAR_STAFF') {
-            navigate('/bar-terminal', { replace: true })
             return
           }
 
