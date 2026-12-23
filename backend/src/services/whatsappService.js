@@ -3,7 +3,12 @@ const db = require('../db');
 const puppeteer = require('puppeteer');
 const QRCode = require('qrcode');
 const { S3Client, PutObjectCommand } = require('@aws-sdk/client-s3');
-const { buildTicketPdfHtml, PUPPETEER_LAUNCH_OPTIONS, QR_CENTER_LOGO_URL } = require('./emailService');
+const {
+  TICKET_PDF_SELECT_COLUMNS,
+  getTicketPdfFilename,
+  renderTicketPdfBuffer,
+  PUPPETEER_LAUNCH_OPTIONS
+} = require('./emailService');
 
 // Inicializar cliente R2/S3
 const r2Client = new S3Client({
@@ -141,8 +146,80 @@ async function sendPDFWhatsApp({ to, pdfUrl, filename, caption, templateName, te
   }
 }
 
+async function uploadTicketPdfToR2({ pdfBuffer, orderId, ticket }) {
+  const bucket = process.env.R2_BUCKET;
+  const publicBase = process.env.R2_PUBLIC_BASE_URL;
+
+  if (!bucket || !publicBase) {
+    throw new Error('Variables de entorno de Cloudflare R2 (R2_BUCKET o R2_PUBLIC_BASE_URL) no configuradas.');
+  }
+
+  const filename = `ticket-${ticket.id}-${ticket.unique_code}.pdf`;
+  const key = `tickets/${orderId}/${filename}`;
+
+  let r2Retries = 3;
+  while (r2Retries > 0) {
+    try {
+      await r2Client.send(new PutObjectCommand({
+        Bucket: bucket,
+        Key: key,
+        Body: pdfBuffer,
+        ContentType: 'application/pdf'
+      }));
+      break;
+    } catch (err) {
+      r2Retries--;
+      if (r2Retries === 0) throw err;
+      console.warn(`⚠️ Error subiendo a R2 (intento fallido, reintentando en 1s): ${err.message}`);
+      await new Promise(res => setTimeout(res, 1000));
+    }
+  }
+
+  const pdfPublicUrl = `${publicBase}/${key}`;
+  console.log(`[R2] Subido PDF del ticket ${ticket.id} a R2 exitosamente: ${pdfPublicUrl}`);
+  return pdfPublicUrl;
+}
+
+async function sendRenderedTicketWhatsApp({ ticket, orderId, recipient, finalHolderName, pdfPublicUrl, templateOptions = null }) {
+  console.log(`[WhatsApp] Enviando ticket ${ticket.id} al número ${recipient}...`);
+
+  const payloadOptions = {
+    to: recipient,
+    pdfUrl: pdfPublicUrl,
+    filename: getTicketPdfFilename(ticket),
+    caption: `¡Hola, ${finalHolderName}! Aquí tienes tu ticket digital para ${ticket.event_name}.`
+  };
+
+  const envTemplateName = process.env.WHATSAPP_TEMPLATE_NAME || 'envio_ticket_pdf';
+  const envTemplateLang = process.env.WHATSAPP_TEMPLATE_LANG || 'es';
+
+  const backendBaseUrl = process.env.BACKEND_URL || 'https://api.cloud-tickets.com';
+  const frontendBaseUrl = process.env.FRONTEND_URL || 'https://app.cloud-tickets.com';
+
+  const ticketWalletUrl = process.env.ENABLE_GOOGLE_WALLET === 'true'
+    ? `${backendBaseUrl}/api/tickets/${ticket.id}/wallet`
+    : `${frontendBaseUrl}/my-tickets?id=${ticket.id}`;
+
+  const activeTemplateName = (templateOptions && templateOptions.templateName) ? templateOptions.templateName : envTemplateName;
+  const defaultBodyParameters = activeTemplateName === 'envio_ticket_pdf'
+    ? [finalHolderName, ticket.event_name, String(orderId)]
+    : [finalHolderName, ticket.event_name, String(orderId), ticketWalletUrl];
+
+  if (templateOptions && templateOptions.templateName) {
+    payloadOptions.templateName = templateOptions.templateName;
+    payloadOptions.templateLanguage = templateOptions.templateLanguage || envTemplateLang;
+    payloadOptions.bodyParameters = templateOptions.bodyParameters || defaultBodyParameters;
+  } else if (envTemplateName) {
+    payloadOptions.templateName = envTemplateName;
+    payloadOptions.templateLanguage = envTemplateLang;
+    payloadOptions.bodyParameters = defaultBodyParameters;
+  }
+
+  return sendPDFWhatsApp(payloadOptions);
+}
+
 /**
- * Flujo completo para un orderId: genera PDFs de tickets, los sube a Cloudflare R2 y los envía por WhatsApp
+ * Flujo completo para un orderId: genera PDFs canónicos de tickets, los sube a Cloudflare R2 y los envía por WhatsApp
  */
 async function sendTicketsWhatsAppForOrder(orderId, toPhoneNumberOverride = null, templateOptions = null) {
   let browser = null;
@@ -166,35 +243,11 @@ async function sendTicketsWhatsAppForOrder(orderId, toPhoneNumberOverride = null
       throw new Error(`La orden no contiene un número telefónico de comprador válido: "${order.buyer_phone}"`);
     }
 
-    // 2. Obtener tickets asociados a la orden
+    // 2. Obtener tickets asociados a la orden con la proyección canónica
     const { rows: tickets } = await db.query(
-      `SELECT
-          t.*,
-          tt.name AS type_name,
-          tt.entries_per_ticket,
-          tt.entry_deadline_time,
-          e.name AS event_name,
-          e.start_datetime,
-          e.ticket_image_url,
-          e.organizer_name,
-          e.organizer_nit,
-          e.pulep_code,
-          COALESCE((
-            SELECT json_agg(
-              json_build_object(
-                'id', bc.id,
-                'benefit_name', bc.benefit_name,
-                'benefit_description', bc.benefit_description,
-                'total_quantity', bc.total_quantity,
-                'redeemed_quantity', bc.redeemed_quantity,
-                'status', bc.status
-              )
-              ORDER BY bc.id ASC
-            )
-            FROM ticket_benefit_claims bc
-            WHERE bc.ticket_id = t.id
-          ), '[]'::json) AS benefit_claims
+      `SELECT ${TICKET_PDF_SELECT_COLUMNS}
       FROM tickets t
+      JOIN orders o ON o.id = t.order_id
       JOIN ticket_types tt ON tt.id = t.ticket_type_id
       JOIN events e ON e.id = tt.event_id
       WHERE t.order_id = $1
@@ -204,10 +257,7 @@ async function sendTicketsWhatsAppForOrder(orderId, toPhoneNumberOverride = null
 
     if (!tickets.length) throw new Error('LA_ORDEN_NO_TIENE_TICKETS');
 
-    const bucket = process.env.R2_BUCKET;
-    const publicBase = process.env.R2_PUBLIC_BASE_URL;
-
-    if (!bucket || !publicBase) {
+    if (!process.env.R2_BUCKET || !process.env.R2_PUBLIC_BASE_URL) {
       throw new Error('Variables de entorno de Cloudflare R2 (R2_BUCKET o R2_PUBLIC_BASE_URL) no configuradas.');
     }
 
@@ -215,132 +265,19 @@ async function sendTicketsWhatsAppForOrder(orderId, toPhoneNumberOverride = null
     browser = await puppeteer.launch(PUPPETEER_LAUNCH_OPTIONS);
     const sentResults = [];
 
-    // 4. Generar y subir cada ticket secuencialmente (Imágenes y QR nítidos en alta calidad)
+    // 4. Generar y subir cada ticket secuencialmente usando el renderizador unificado
     for (const t of tickets) {
-      const page = await browser.newPage();
-      const finalHolderName = order.buyer_name || 'Cliente';
-      
-      // QR nítido con nivel de corrección de error alto (Q) para soportar el logo central perfectamente sin borrosidad
-      const qrDataUri = await QRCode.toDataURL(t.qr_payload || t.unique_code, { 
-        margin: 1, 
-        width: 500,
-        errorCorrectionLevel: 'Q'
-      });
-
-      // Generar HTML
-      const pdfHtml = buildTicketPdfHtml({
-        order: { buyer_name: finalHolderName, buyer_email: order.buyer_email },
+      const finalHolderName = String(t.holder_name || order.buyer_name || 'Cliente').trim();
+      const pdfBuffer = await renderTicketPdfBuffer({ browser, ticket: t, order });
+      const pdfPublicUrl = await uploadTicketPdfToR2({ pdfBuffer, orderId, ticket: t });
+      const waResult = await sendRenderedTicketWhatsApp({
         ticket: t,
-        qrDataUri,
-        qrLogoUrl: QR_CENTER_LOGO_URL
+        orderId,
+        recipient,
+        finalHolderName,
+        pdfPublicUrl,
+        templateOptions
       });
-
-      // Esperar a que TODAS las imágenes externas (evento y logo del QR) carguen completamente
-      await page.setContent(pdfHtml, { waitUntil: 'load', timeout: 60000 });
-
-      // Optimización automática de peso: comprimir y reescalar imágenes pesadas en el DOM antes de generar el PDF
-      await page.evaluate(async () => {
-        const images = Array.from(document.querySelectorAll('img'));
-        for (const img of images) {
-          // No tocar el QR si ya es un data URI pequeño
-          if (!img.src) continue;
-          try {
-            const canvas = document.createElement('canvas');
-            const ctx = canvas.getContext('2d');
-            const maxDim = 700; // Máximo 700px para el banner o logos
-            let w = img.naturalWidth || img.width || 700;
-            let h = img.naturalHeight || img.height || 500;
-            if (w > maxDim || h > maxDim) {
-              if (w > h) {
-                h = Math.round((h * maxDim) / w);
-                w = maxDim;
-              } else {
-                w = Math.round((w * maxDim) / h);
-                h = maxDim;
-              }
-              canvas.width = w;
-              canvas.height = h;
-              ctx.drawImage(img, 0, 0, w, h);
-              img.src = canvas.toDataURL('image/jpeg', 0.82);
-            }
-          } catch (e) {
-            // Continuar si hay algún detalle de carga
-          }
-        }
-      });
-      
-      // Renderizar el PDF con máxima nitidez y peso ultra reducido
-      const pdfBytes = await page.pdf({
-        width: '215.9mm',
-        height: '170.7mm',
-        printBackground: true,
-        margin: { top: '4mm', bottom: '4mm', left: '4mm', right: '4mm' },
-        preferCSSPageSize: true
-      });
-      await page.close();
-
-      const pdfBuffer = Buffer.from(pdfBytes);
-      const filename = `ticket-${t.id}-${t.unique_code}.pdf`;
-      const key = `tickets/${orderId}/${filename}`;
-
-      // 5. Subir a Cloudflare R2 con reintentos
-      let r2Retries = 3;
-      while (r2Retries > 0) {
-        try {
-          await r2Client.send(new PutObjectCommand({
-            Bucket: bucket,
-            Key: key,
-            Body: pdfBuffer,
-            ContentType: 'application/pdf'
-          }));
-          break; // Exito
-        } catch (err) {
-          r2Retries--;
-          if (r2Retries === 0) throw err;
-          console.warn(`⚠️ Error subiendo a R2 (intento fallido, reintentando en 1s): ${err.message}`);
-          await new Promise(res => setTimeout(res, 1000));
-        }
-      }
-
-      const pdfPublicUrl = `${publicBase}/${key}`;
-      console.log(`[R2] Subido PDF del ticket ${t.id} a R2 exitosamente: ${pdfPublicUrl}`);
-
-      // 6. Enviar por WhatsApp
-      console.log(`[WhatsApp] Enviando ticket ${t.id} al número ${recipient}...`);
-      
-      const payloadOptions = {
-        to: recipient,
-        pdfUrl: pdfPublicUrl,
-        filename: `Ticket_${t.id}_${t.type_name.replace(/\s+/g, '_')}.pdf`,
-        caption: `¡Hola, ${finalHolderName}! Aquí tienes tu ticket digital para ${t.event_name}.`
-      };
-
-      const envTemplateName = process.env.WHATSAPP_TEMPLATE_NAME || 'envio_ticket_pdf';
-      const envTemplateLang = process.env.WHATSAPP_TEMPLATE_LANG || 'es';
-      
-      const backendBaseUrl = process.env.BACKEND_URL || 'https://api.cloud-tickets.com';
-      const frontendBaseUrl = process.env.FRONTEND_URL || 'https://app.cloud-tickets.com';
-      
-      const ticketWalletUrl = process.env.ENABLE_GOOGLE_WALLET === 'true'
-        ? `${backendBaseUrl}/api/tickets/${t.id}/wallet`
-        : `${frontendBaseUrl}/my-tickets?id=${t.id}`;
-
-      const activeTemplateName = (templateOptions && templateOptions.templateName) ? templateOptions.templateName : envTemplateName;
-      const defaultBodyParameters = activeTemplateName === 'envio_ticket_pdf'
-        ? [finalHolderName, t.event_name, String(orderId)]
-        : [finalHolderName, t.event_name, String(orderId), ticketWalletUrl];
-
-      if (templateOptions && templateOptions.templateName) {
-        payloadOptions.templateName = templateOptions.templateName;
-        payloadOptions.templateLanguage = templateOptions.templateLanguage || envTemplateLang;
-        payloadOptions.bodyParameters = templateOptions.bodyParameters || defaultBodyParameters;
-      } else if (envTemplateName) {
-        payloadOptions.templateName = envTemplateName;
-        payloadOptions.templateLanguage = envTemplateLang;
-        payloadOptions.bodyParameters = defaultBodyParameters;
-      }
-
-      const waResult = await sendPDFWhatsApp(payloadOptions);
 
       sentResults.push({
         ticketId: t.id,
@@ -363,7 +300,73 @@ async function sendTicketsWhatsAppForOrder(orderId, toPhoneNumberOverride = null
     throw new Error(errorDetails);
   } finally {
     if (browser) {
-      await browser.close();
+      await browser.close().catch(() => {});
+    }
+  }
+}
+
+/**
+ * Envía por WhatsApp un único ticket usando el mismo PDF canónico que todos los servicios.
+ */
+async function sendSingleTicketWhatsApp({ ticketId, toPhoneNumberOverride = null, templateOptions = null }) {
+  let browser = null;
+  try {
+    const { rows } = await db.query(
+      `SELECT ${TICKET_PDF_SELECT_COLUMNS}
+      FROM tickets t
+      JOIN orders o ON o.id = t.order_id
+      JOIN ticket_types tt ON tt.id = t.ticket_type_id
+      JOIN events e ON e.id = tt.event_id
+      WHERE t.id = $1
+      LIMIT 1`,
+      [ticketId]
+    );
+
+    if (!rows.length) throw new Error('TICKET_NO_ENCONTRADO');
+    const t = rows[0];
+    const order = {
+      id: t.order_id,
+      buyer_name: t.buyer_name,
+      buyer_email: t.buyer_email,
+      buyer_phone: t.buyer_phone
+    };
+
+    const recipient = sanitizePhoneNumber(toPhoneNumberOverride || t.holder_phone || order.buyer_phone);
+    if (!recipient) {
+      throw new Error(`El ticket no contiene un número telefónico válido: "${toPhoneNumberOverride || order.buyer_phone}"`);
+    }
+
+    if (!process.env.R2_BUCKET || !process.env.R2_PUBLIC_BASE_URL) {
+      throw new Error('Variables de entorno de Cloudflare R2 (R2_BUCKET o R2_PUBLIC_BASE_URL) no configuradas.');
+    }
+
+    browser = await puppeteer.launch(PUPPETEER_LAUNCH_OPTIONS);
+    const finalHolderName = String(t.holder_name || order.buyer_name || 'Cliente').trim();
+    const pdfBuffer = await renderTicketPdfBuffer({ browser, ticket: t, order });
+    const pdfPublicUrl = await uploadTicketPdfToR2({ pdfBuffer, orderId: t.order_id, ticket: t });
+    const waResult = await sendRenderedTicketWhatsApp({
+      ticket: t,
+      orderId: t.order_id,
+      recipient,
+      finalHolderName,
+      pdfPublicUrl,
+      templateOptions
+    });
+
+    return {
+      success: true,
+      ticketId: t.id,
+      orderId: t.order_id,
+      pdfUrl: pdfPublicUrl,
+      whatsappMessageId: waResult?.messages?.[0]?.id
+    };
+  } catch (error) {
+    const errorDetails = error.response?.data ? JSON.stringify(error.response.data, null, 2) : error.message;
+    console.error(`❌ Error en sendSingleTicketWhatsApp para ticket ${ticketId}:`, errorDetails);
+    throw new Error(errorDetails);
+  } finally {
+    if (browser) {
+      await browser.close().catch(() => {});
     }
   }
 }
@@ -926,6 +929,7 @@ async function sendInstallmentReminderWhatsApp({ to, buyerName, eventName, order
 module.exports = {
   sendPDFWhatsApp,
   sendTicketsWhatsAppForOrder,
+  sendSingleTicketWhatsApp,
   sendOTPWhatsApp,
   sendTemplateWhatsApp,
   sendMassWhatsAppByTicketType,

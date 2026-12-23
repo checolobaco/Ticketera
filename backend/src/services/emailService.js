@@ -158,14 +158,56 @@ function buildTicketCardHtml({ order, ticket, qrCid }) {
   `;
 }
 
+const TICKET_PDF_SELECT_COLUMNS = `
+  t.*,
+  o.buyer_name,
+  o.buyer_email,
+  o.buyer_phone,
+  tt.name AS type_name,
+  tt.entries_per_ticket,
+  tt.entry_deadline_time,
+  tt.lateness_surcharge_fee,
+  tt.requires_admin_approval_if_late,
+  e.name AS event_name,
+  e.start_datetime,
+  e.ticket_image_url,
+  e.organizer_name,
+  e.organizer_nit,
+  e.pulep_code,
+  COALESCE((
+    SELECT json_agg(
+      json_build_object(
+        'id', bc.id,
+        'benefit_name', bc.benefit_name,
+        'benefit_description', bc.benefit_description,
+        'total_quantity', bc.total_quantity,
+        'redeemed_quantity', bc.redeemed_quantity,
+        'status', bc.status
+      )
+      ORDER BY bc.id ASC
+    )
+    FROM ticket_benefit_claims bc
+    WHERE bc.ticket_id = t.id
+  ), '[]'::json) AS benefit_claims
+`;
+
+function getTicketPdfFilename(ticket) {
+  const safeName = String(ticket?.type_name || 'ticket').trim().replace(/\s+/g, '_');
+  return `Ticket_${ticket.id}_${safeName}.pdf`;
+}
+
 // ---------- PDF por ticket (HTML->PDF con Puppeteer) ----------
 function buildTicketPdfHtml({ order, ticket, qrDataUri, qrLogoUrl }) {
   const when = formatDateES(ticket.start_datetime);
-  const nombreTitular = clean(ticket.holder_name) || clean(order.buyer_name) || 'Invitado';
-  const emailTitular = clean(ticket.holder_email) || clean(order.buyer_email) || '---';
+  const nombreTitular = clean(ticket.holder_name) || clean(order?.buyer_name) || 'Invitado';
+  const emailTitular = clean(ticket.holder_email) || clean(order?.buyer_email) || '---';
   const multiEntryText = getMultiEntryText(ticket);
   const benefitsHtml = buildBenefitsHtml(ticket);
   const deadlineText = ticket.entry_deadline_time ? String(ticket.entry_deadline_time).trim() : '';
+  const surchargeFee = Number(ticket.lateness_surcharge_fee || 0);
+  const surchargeText = Number.isFinite(surchargeFee) && surchargeFee > 0
+    ? `$${Math.round(surchargeFee).toLocaleString('es-CO')} COP`
+    : '';
 
       return `
     <!doctype html>
@@ -380,6 +422,7 @@ function buildTicketPdfHtml({ order, ticket, qrDataUri, qrLogoUrl }) {
               <div><b>Tipo:</b> ${ticket.type_name}</div>
               ${when ? `<div><b>Fecha:</b> ${when}</div>` : ''}
               ${deadlineText ? `<div><b>Hora Límite de Ingreso:</b> ⏰ ${deadlineText}</div>` : ''}
+              ${surchargeText ? `<div><b>Multa por Ingreso Extemporáneo:</b> ${surchargeText}</div>` : ''}
               ${ticket.organizer_name ? `
                 <div><b>Emisor:</b> ${ticket.organizer_name}${ticket.organizer_nit ? ` (NIT/CC: ${ticket.organizer_nit})` : ''}${ticket.pulep_code ? ` • <b>PULEP:</b> ${ticket.pulep_code}` : ''}</div>
               ` : `
@@ -388,9 +431,13 @@ function buildTicketPdfHtml({ order, ticket, qrDataUri, qrLogoUrl }) {
             </div>
 
             ${multiEntryText ? `<div class="info">${multiEntryText}</div>` : ''}
-            ${deadlineText ? `
+            ${(deadlineText || surchargeText) ? `
               <div class="deadline-info">
-                ⏰ <b>Hora límite de ingreso:</b> Ingreso válido hasta las <b>${deadlineText}</b>
+                ${deadlineText && surchargeText
+                  ? `⏰ <b>Hora límite de ingreso:</b> Ingreso válido hasta las <b>${deadlineText}</b>. Después de esta hora aplica multa por ingreso extemporáneo de <b>${surchargeText}</b>.`
+                  : deadlineText
+                    ? `⏰ <b>Hora límite de ingreso:</b> Ingreso válido hasta las <b>${deadlineText}</b>.`
+                    : `⚠️ <b>Multa por ingreso extemporáneo:</b> <b>${surchargeText}</b>.`}
               </div>
             ` : ''}
             ${benefitsHtml}
@@ -424,12 +471,77 @@ function buildTicketPdfHtml({ order, ticket, qrDataUri, qrLogoUrl }) {
     </html>
     `;
     }
+async function renderTicketPdfBuffer({ browser, ticket, order }) {
+  const finalHolderName = clean(ticket.holder_name) || clean(order?.buyer_name) || clean(ticket.buyer_name) || 'Cliente';
+  const finalHolderEmail = clean(ticket.holder_email) || clean(order?.buyer_email) || clean(ticket.buyer_email) || '---';
+
+  const qrDataUri = await QRCode.toDataURL(ticket.qr_payload || ticket.unique_code, {
+    margin: 1,
+    width: 500,
+    errorCorrectionLevel: 'Q'
+  });
+
+  const pdfHtml = buildTicketPdfHtml({
+    order: { buyer_name: finalHolderName, buyer_email: finalHolderEmail },
+    ticket,
+    qrDataUri,
+    qrLogoUrl: QR_CENTER_LOGO_URL
+  });
+
+  const page = await browser.newPage();
+  try {
+    await page.setContent(pdfHtml, { waitUntil: 'load', timeout: 60000 });
+
+    // Comprimir imágenes externas pesadas manteniendo intactos los data URI (QR)
+    await page.evaluate(async () => {
+      const images = Array.from(document.querySelectorAll('img'));
+      for (const img of images) {
+        if (!img.src || img.src.startsWith('data:image/')) continue;
+        try {
+          const maxDim = 700;
+          let w = img.naturalWidth || img.width || 700;
+          let h = img.naturalHeight || img.height || 500;
+          if (w > maxDim || h > maxDim) {
+            if (w > h) {
+              h = Math.round((h * maxDim) / w);
+              w = maxDim;
+            } else {
+              w = Math.round((w * maxDim) / h);
+              h = maxDim;
+            }
+            const canvas = document.createElement('canvas');
+            canvas.width = w;
+            canvas.height = h;
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(img, 0, 0, w, h);
+            img.src = canvas.toDataURL('image/jpeg', 0.82);
+          }
+        } catch (e) {
+          // Continuar si la imagen externa no permite canvas (CORS)
+        }
+      }
+    });
+
+    const pdfBytes = await page.pdf({
+      width: '215.9mm',
+      height: '170.7mm',
+      printBackground: true,
+      margin: { top: '4mm', bottom: '4mm', left: '4mm', right: '4mm' },
+      preferCSSPageSize: true,
+    });
+
+    return Buffer.from(pdfBytes);
+  } finally {
+    await page.close();
+  }
+}
+
 async function sendTicketsEmailForOrder(orderId, overrideEmail) {
   let browser = null;
   try {
     // 1. Obtener la orden de la base de datos
     const { rows: orders } = await db.query(
-      `SELECT id, buyer_name, buyer_email, is_guest_checkout FROM orders WHERE id = $1`, [orderId]
+      `SELECT id, buyer_name, buyer_email, buyer_phone, is_guest_checkout FROM orders WHERE id = $1`, [orderId]
     );
     
     if (!orders.length) throw new Error('ORDEN_NO_ENCONTRADA');
@@ -446,33 +558,9 @@ async function sendTicketsEmailForOrder(orderId, overrideEmail) {
     const buyerName = clean(order.buyer_name) || 'Cliente';
 
     const { rows: tickets } = await db.query(
-      `SELECT
-          t.*,
-          tt.name AS type_name,
-          tt.entries_per_ticket,
-          tt.entry_deadline_time,
-          e.name AS event_name,
-          e.start_datetime,
-          e.ticket_image_url,
-          e.organizer_name,
-          e.organizer_nit,
-          e.pulep_code,
-          COALESCE((
-            SELECT json_agg(
-              json_build_object(
-                'id', bc.id,
-                'benefit_name', bc.benefit_name,
-                'benefit_description', bc.benefit_description,
-                'total_quantity', bc.total_quantity,
-                'redeemed_quantity', bc.redeemed_quantity,
-                'status', bc.status
-              )
-              ORDER BY bc.id ASC
-            )
-            FROM ticket_benefit_claims bc
-            WHERE bc.ticket_id = t.id
-          ), '[]'::json) AS benefit_claims
+      `SELECT ${TICKET_PDF_SELECT_COLUMNS}
       FROM tickets t
+      JOIN orders o ON o.id = t.order_id
       JOIN ticket_types tt ON tt.id = t.ticket_type_id
       JOIN events e ON e.id = tt.event_id
       WHERE t.order_id = $1
@@ -487,35 +575,13 @@ async function sendTicketsEmailForOrder(orderId, overrideEmail) {
     
     const attachments = [];
 
-    // 5. Generar cada PDF de forma secuencial
+    // 5. Generar cada PDF de forma secuencial usando el renderizador unificado
     for (const t of tickets) {
-      const page = await browser.newPage();
-      
-      // Nombre del titular del ticket o, en su defecto, el comprador
-      const finalHolderName = clean(t.holder_name) || buyerName;
-      const qrDataUri = await QRCode.toDataURL(t.qr_payload || t.unique_code, { margin: 1, width: 600 });
-      
-      const pdfHtml = buildTicketPdfHtml({ 
-        order: { buyer_name: finalHolderName, buyer_email: recipient }, 
-        ticket: t, 
-        qrDataUri,
-        qrLogoUrl: QR_CENTER_LOGO_URL
-      });
-
-      // Cargamos el HTML (usamos 'load' y 60s de timeout para evitar el error anterior)
-      await page.setContent(pdfHtml, { waitUntil: 'load', timeout: 60000 });
-      const pdfBytes = await page.pdf({
-        width: '215.9mm',
-        height: '170.7mm',
-        printBackground: true,
-        margin: { top: '4mm', bottom: '4mm', left: '4mm', right: '4mm' },
-        preferCSSPageSize: true,
-      });
-      await page.close();
+      const pdfBuffer = await renderTicketPdfBuffer({ browser, ticket: t, order });
 
       attachments.push({
-        filename: `Ticket_${t.id}_${t.type_name.replace(/\s+/g, '_')}.pdf`,
-        content: Buffer.from(pdfBytes).toString('base64'),
+        filename: getTicketPdfFilename(t),
+        content: pdfBuffer.toString('base64'),
         contentType: 'application/pdf',
       });
     }
@@ -637,33 +703,9 @@ async function sendTicketsEmailForOrder(orderId, overrideEmail) {
 }
 
 async function sendSingleTicketEmail({ ticketId, toEmail }) {
-  // 1) Traer ticket + orden (ajusta joins a tu esquema real)
+  // 1) Traer ticket + orden con la proyección canónica
   const { rows } = await db.query(
-    `SELECT
-        t.*,
-        o.buyer_name,
-        o.buyer_email,
-        tt.name AS type_name,
-        tt.entries_per_ticket,
-        tt.entry_deadline_time,
-        e.name AS event_name,
-        e.start_datetime,
-        e.ticket_image_url,
-        COALESCE((
-          SELECT json_agg(
-            json_build_object(
-              'id', bc.id,
-              'benefit_name', bc.benefit_name,
-              'benefit_description', bc.benefit_description,
-              'total_quantity', bc.total_quantity,
-              'redeemed_quantity', bc.redeemed_quantity,
-              'status', bc.status
-            )
-            ORDER BY bc.id ASC
-          )
-          FROM ticket_benefit_claims bc
-          WHERE bc.ticket_id = t.id
-        ), '[]'::json) AS benefit_claims
+    `SELECT ${TICKET_PDF_SELECT_COLUMNS}
     FROM tickets t
     JOIN orders o ON o.id = t.order_id
     JOIN ticket_types tt ON tt.id = t.ticket_type_id
@@ -679,36 +721,14 @@ async function sendSingleTicketEmail({ ticketId, toEmail }) {
     id: t.order_id,
     buyer_name: t.buyer_name,
     buyer_email: t.buyer_email,
+    buyer_phone: t.buyer_phone,
   };
 
-  // 2) Generar PDF media carta (usa tu buildTicketPdfHtml actualizado)
-  const qrDataUri = await QRCode.toDataURL(t.qr_payload, { margin: 1, width: 700 });
-
+  // 2) Generar el mismo PDF canónico usado en todos los servicios
   const browser = await puppeteer.launch(PUPPETEER_LAUNCH_OPTIONS);
 
   try {
-    const page = await browser.newPage();
-    await page.setViewport({ width: 1200, height: 800, deviceScaleFactor: 2 });
-
-    const pdfHtml = buildTicketPdfHtml({
-      order,
-      ticket: t,
-      qrDataUri,
-      qrLogoUrl: QR_CENTER_LOGO_URL
-    });
-    await page.setContent(pdfHtml, { waitUntil: 'load' });
-
-    const pdfBytes = await page.pdf({
-      width: '215.9mm',
-      height: '170.7mm',
-      printBackground: true,
-      margin: { top: '4mm', bottom: '4mm', left: '4mm', right: '4mm' },
-      preferCSSPageSize: true,
-    });
-
-    await page.close();
-
-    const pdfBuffer = Buffer.from(pdfBytes);
+    const pdfBuffer = await renderTicketPdfBuffer({ browser, ticket: t, order });
     const multiEntryText = getMultiEntryText(t);
     const benefitsHtml = buildBenefitsHtml(t);
     // 3) HTML bonito del correo (sin QR inline, limpio)
@@ -765,7 +785,7 @@ async function sendSingleTicketEmail({ ticketId, toEmail }) {
       html: emailHtml,
       attachments: [
         {
-          filename: `ticket-${t.id}.pdf`,
+          filename: getTicketPdfFilename(t),
           content: pdfBuffer.toString('base64'),
           contentType: 'application/pdf',
         },
@@ -974,33 +994,9 @@ async function sendMultipleTicketsEmail({ ticketIds, toEmail }) {
   const recipientEmail = String(toEmail).trim();
   let browser = null;
 
-  // 1) Traer todos los tickets de una sola vez
+  // 1) Traer todos los tickets de una sola vez con la proyección canónica
   const { rows: tickets } = await db.query(
-    `SELECT
-        t.*,
-        o.buyer_name,
-        o.buyer_email,
-        tt.name AS type_name,
-        tt.entries_per_ticket,
-        tt.entry_deadline_time,
-        e.name AS event_name,
-        e.start_datetime,
-        e.ticket_image_url,
-        COALESCE((
-          SELECT json_agg(
-            json_build_object(
-              'id', bc.id,
-              'benefit_name', bc.benefit_name,
-              'benefit_description', bc.benefit_description,
-              'total_quantity', bc.total_quantity,
-              'redeemed_quantity', bc.redeemed_quantity,
-              'status', bc.status
-            )
-            ORDER BY bc.id ASC
-          )
-          FROM ticket_benefit_claims bc
-          WHERE bc.ticket_id = t.id
-        ), '[]'::json) AS benefit_claims
+    `SELECT ${TICKET_PDF_SELECT_COLUMNS}
      FROM tickets t
      JOIN orders o ON o.id = t.order_id
      JOIN ticket_types tt ON tt.id = t.ticket_type_id
@@ -1015,37 +1011,25 @@ async function sendMultipleTicketsEmail({ ticketIds, toEmail }) {
   const eventName = tickets[0].event_name || 'el evento';
 
   try {
-    // 2) Lanzar Puppeteer una sola vez para todos los PDFs
+    // 2) Lanzar Puppeteer una sola vez para todos los PDFs usando el renderizador unificado
     browser = await puppeteer.launch(PUPPETEER_LAUNCH_OPTIONS);
 
     const attachments = [];
 
     for (const t of tickets) {
-      const holderName = clean(t.holder_name) || clean(t.buyer_name) || 'Invitado';
-      const qrDataUri = await QRCode.toDataURL(t.qr_payload || t.unique_code, { margin: 1, width: 600 });
-
-      const pdfHtml = buildTicketPdfHtml({
-        order: { buyer_name: holderName, buyer_email: recipientEmail },
+      const pdfBuffer = await renderTicketPdfBuffer({
+        browser,
         ticket: t,
-        qrDataUri,
-        qrLogoUrl: QR_CENTER_LOGO_URL
+        order: {
+          buyer_name: t.buyer_name,
+          buyer_email: t.buyer_email,
+          buyer_phone: t.buyer_phone
+        }
       });
 
-      const page = await browser.newPage();
-      await page.setContent(pdfHtml, { waitUntil: 'load', timeout: 60000 });
-      const pdfBytes = await page.pdf({
-        width: '215.9mm',
-        height: '170.7mm',
-        printBackground: true,
-        margin: { top: '4mm', bottom: '4mm', left: '4mm', right: '4mm' },
-        preferCSSPageSize: true
-      });
-      await page.close();
-
-      const safeName = String(t.type_name || 'ticket').replace(/\s+/g, '_');
       attachments.push({
-        filename: `Ticket_${t.id}_${safeName}.pdf`,
-        content: Buffer.from(pdfBytes).toString('base64'),
+        filename: getTicketPdfFilename(t),
+        content: pdfBuffer.toString('base64'),
         contentType: 'application/pdf'
       });
     }
@@ -1632,6 +1616,9 @@ module.exports = {
   sendOTPEmail,
   sendInstallmentReceiptEmail,
   buildTicketPdfHtml,
+  TICKET_PDF_SELECT_COLUMNS,
+  getTicketPdfFilename,
+  renderTicketPdfBuffer,
   PUPPETEER_LAUNCH_OPTIONS,
   QR_CENTER_LOGO_URL
 };

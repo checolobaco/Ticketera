@@ -565,8 +565,11 @@ router.post('/:id/resend-whatsapp', auth(['ADMIN', 'STAFF', 'CLIENT']), async (r
       return res.status(400).json({ error: 'MISSING_PHONE', message: 'Se requiere un número de teléfono para enviar por WhatsApp' });
     }
 
-    const { sendTicketsWhatsAppForOrder } = require('../services/whatsappService');
-    const result = await sendTicketsWhatsAppForOrder(ticketInfo.order_id, recipientPhone);
+    const { sendSingleTicketWhatsApp } = require('../services/whatsappService');
+    const result = await sendSingleTicketWhatsApp({
+      ticketId,
+      toPhoneNumberOverride: recipientPhone
+    });
 
     return res.json({ success: true, result });
   } catch (e) {
