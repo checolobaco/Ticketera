@@ -1,0 +1,900 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Cuenta de Cobro CC-2026-019 — NAVIDANCE 8 | CloudTickets</title>
+  <style>
+    @page {
+      size: Letter;
+      margin: 12mm;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
+
+    body {
+      margin: 0;
+      padding: 20px;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+      color: #0f172a;
+      background: #f1f5f9;
+      font-size: 12px;
+      line-height: 1.45;
+    }
+
+    .sheet {
+      max-width: 860px;
+      margin: 0 auto;
+      background: #ffffff;
+      border-radius: 14px;
+      overflow: hidden;
+      box-shadow: 0 10px 28px rgba(15, 23, 42, 0.08);
+      border: 1px solid #e2e8f0;
+    }
+
+    .top-stripe {
+      height: 8px;
+      background: linear-gradient(90deg, #1d4ed8 0%, #0ea5e9 60%, #22c55e 100%);
+    }
+
+    .page-body {
+      padding: 24px 28px 26px;
+    }
+
+    /* Header */
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 16px;
+      padding-bottom: 16px;
+      border-bottom: 2px solid #e2e8f0;
+      margin-bottom: 18px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .brand img {
+      width: 52px;
+      height: 52px;
+      border-radius: 12px;
+      object-fit: cover;
+      border: 1px solid #e2e8f0;
+    }
+
+    .brand-title {
+      font-size: 20px;
+      font-weight: 800;
+      color: #0b1220;
+      letter-spacing: -0.02em;
+      line-height: 1.1;
+    }
+
+    .brand-sub {
+      font-size: 11px;
+      color: #64748b;
+      margin-top: 2px;
+    }
+
+    .doc-badge {
+      text-align: right;
+    }
+
+    .doc-label {
+      display: inline-block;
+      background: #0b1220;
+      color: #ffffff;
+      font-size: 10.5px;
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      padding: 4px 10px;
+      border-radius: 6px;
+      text-transform: uppercase;
+    }
+
+    .doc-num {
+      font-size: 18px;
+      font-weight: 800;
+      color: #1d4ed8;
+      margin-top: 6px;
+    }
+
+    .doc-date {
+      font-size: 11px;
+      color: #475569;
+      margin-top: 2px;
+    }
+
+    /* Formal Cuenta de Cobro box */
+    .billing-box {
+      border: 1.5px solid #cbd5e1;
+      border-radius: 12px;
+      overflow: hidden;
+      margin-bottom: 18px;
+      page-break-inside: avoid;
+    }
+
+    .billing-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      border-bottom: 1px solid #e2e8f0;
+    }
+
+    .billing-cell {
+      padding: 11px 14px;
+    }
+
+    .billing-cell:first-child {
+      border-right: 1px solid #e2e8f0;
+    }
+
+    .field-label {
+      font-size: 9.5px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: #64748b;
+      margin-bottom: 3px;
+    }
+
+    .field-val {
+      font-size: 13px;
+      font-weight: 700;
+      color: #0f172a;
+    }
+
+    .field-sub {
+      font-size: 11px;
+      color: #475569;
+      margin-top: 2px;
+    }
+
+    .sum-banner {
+      background: linear-gradient(135deg, #0b1220 0%, #1e3a8a 100%);
+      color: #ffffff;
+      padding: 14px 16px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+    }
+
+    .sum-banner .lbl {
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: #bfdbfe;
+      font-weight: 700;
+    }
+
+    .sum-banner .words {
+      font-size: 11px;
+      color: #e2e8f0;
+      margin-top: 3px;
+      font-weight: 600;
+    }
+
+    .sum-banner .amount {
+      font-size: 24px;
+      font-weight: 800;
+      color: #ffffff;
+      white-space: nowrap;
+      letter-spacing: -0.01em;
+    }
+
+    .concept-box {
+      padding: 11px 14px;
+      background: #f8fafc;
+      font-size: 11.5px;
+      color: #334155;
+    }
+
+    .concept-box strong {
+      color: #0f172a;
+    }
+
+    /* KPI Strip */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 10px;
+      margin-bottom: 18px;
+      page-break-inside: avoid;
+    }
+
+    .kpi-card {
+      border: 1px solid #e2e8f0;
+      border-radius: 10px;
+      padding: 10px 12px;
+      background: #ffffff;
+    }
+
+    .kpi-card.highlight {
+      background: #eff6ff;
+      border-color: #93c5fd;
+    }
+
+    .kpi-card.green {
+      background: #f0fdf4;
+      border-color: #86efac;
+    }
+
+    .kpi-label {
+      font-size: 9.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: #64748b;
+    }
+
+    .kpi-value {
+      font-size: 16.5px;
+      font-weight: 800;
+      color: #0f172a;
+      margin-top: 3px;
+    }
+
+    .kpi-card.highlight .kpi-value {
+      color: #1d4ed8;
+    }
+
+    .kpi-card.green .kpi-value {
+      color: #15803d;
+    }
+
+    .kpi-note {
+      font-size: 10px;
+      color: #64748b;
+      margin-top: 2px;
+    }
+
+    /* Sections & Tables */
+    .section {
+      margin-bottom: 18px;
+      page-break-inside: avoid;
+    }
+
+    .section-title {
+      font-size: 13px;
+      font-weight: 800;
+      color: #0b1220;
+      margin: 0 0 8px 0;
+      padding-left: 9px;
+      border-left: 4px solid #1d4ed8;
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+    }
+
+    .section-title span.sub {
+      font-size: 10.5px;
+      font-weight: 500;
+      color: #64748b;
+    }
+
+    .table-wrap {
+      overflow-x: auto;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 10.5px;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      overflow: hidden;
+    }
+
+    thead th {
+      background: #f1f5f9;
+      color: #334155;
+      font-weight: 800;
+      font-size: 9.2px;
+      text-transform: uppercase;
+      letter-spacing: 0.02em;
+      padding: 7px 5px;
+      border-bottom: 1.5px solid #cbd5e1;
+      text-align: left;
+      white-space: nowrap;
+    }
+
+    thead th.num,
+    tbody td.num,
+    tfoot td.num {
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+
+    thead th.center,
+    tbody td.center,
+    tfoot td.center {
+      text-align: center;
+      white-space: nowrap;
+    }
+
+    tbody td {
+      padding: 6.5px 5px;
+      border-bottom: 1px solid #e2e8f0;
+      color: #1e293b;
+    }
+
+    tbody tr:nth-child(even) {
+      background: #f8fafc;
+    }
+
+    tbody tr.muted-row td {
+      color: #94a3b8;
+    }
+
+    tfoot td {
+      padding: 7.5px 5px;
+      background: #0b1220;
+      color: #ffffff;
+      font-weight: 800;
+      font-size: 10.5px;
+      white-space: nowrap;
+    }
+
+    tfoot td.service-col {
+      color: #93c5fd;
+    }
+
+    .service-text {
+      color: #1d4ed8;
+      font-weight: 700;
+    }
+
+    .note-box {
+      margin-top: 7px;
+      font-size: 10.2px;
+      color: #475569;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 8px;
+      padding: 8px 11px;
+      line-height: 1.45;
+    }
+
+    /* Info Box Multas */
+    .late-box {
+      border: 1px solid #fcd34d;
+      background: #fffbeb;
+      border-radius: 10px;
+      padding: 12px 14px;
+      page-break-inside: avoid;
+    }
+
+    .late-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+      margin-top: 8px;
+    }
+
+    .late-item {
+      background: #ffffff;
+      border: 1px solid #fde68a;
+      border-radius: 8px;
+      padding: 8px 10px;
+    }
+
+    .late-item .l-lbl {
+      font-size: 9.5px;
+      color: #92400e;
+      text-transform: uppercase;
+      font-weight: 700;
+    }
+
+    .late-item .l-val {
+      font-size: 15px;
+      font-weight: 800;
+      color: #78350f;
+      margin-top: 2px;
+    }
+
+    /* Final Summary + Payment info */
+    .bottom-grid {
+      display: grid;
+      grid-template-columns: 1.15fr 1fr;
+      gap: 14px;
+      margin-top: 14px;
+      page-break-inside: avoid;
+    }
+
+    .panel {
+      border: 1px solid #cbd5e1;
+      border-radius: 10px;
+      padding: 12px 14px;
+      background: #f8fafc;
+    }
+
+    .panel h4 {
+      margin: 0 0 8px 0;
+      font-size: 11px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: #0b1220;
+    }
+
+    .summary-line {
+      display: flex;
+      justify-content: space-between;
+      font-size: 11.2px;
+      padding: 4px 0;
+      border-bottom: 1px dashed #cbd5e1;
+      gap: 8px;
+    }
+
+    .summary-line:last-child {
+      border-bottom: none;
+    }
+
+    .summary-line.total {
+      margin-top: 6px;
+      padding-top: 7px;
+      border-top: 2px solid #0b1220;
+      border-bottom: none;
+      font-size: 12.5px;
+      font-weight: 800;
+      color: #0b1220;
+    }
+
+    .summary-line.cobro {
+      background: #dbeafe;
+      color: #1e3a8a;
+      font-weight: 800;
+      padding: 6px 8px;
+      border-radius: 6px;
+      margin-top: 6px;
+      border: 1px solid #93c5fd;
+    }
+
+    .legal-note {
+      margin-top: 12px;
+      font-size: 9.8px;
+      color: #64748b;
+      text-align: justify;
+      line-height: 1.4;
+      border-top: 1px solid #e2e8f0;
+      padding-top: 8px;
+    }
+
+    .signatures {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 40px;
+      margin-top: 34px;
+      page-break-inside: avoid;
+    }
+
+    .sig-block {
+      border-top: 1px solid #334155;
+      padding-top: 6px;
+      font-size: 11px;
+      color: #334155;
+    }
+
+    .sig-name {
+      font-weight: 800;
+      color: #0f172a;
+    }
+
+    .footer {
+      margin-top: 18px;
+      padding: 10px 28px;
+      background: #f8fafc;
+      border-top: 1px solid #e2e8f0;
+      display: flex;
+      justify-content: space-between;
+      font-size: 10px;
+      color: #64748b;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    @media (max-width: 700px) {
+      body { padding: 8px; }
+      .page-body { padding: 16px; }
+      .billing-row, .kpi-grid, .late-grid, .bottom-grid, .signatures {
+        grid-template-columns: 1fr;
+      }
+      .billing-cell:first-child {
+        border-right: none;
+        border-bottom: 1px solid #e2e8f0;
+      }
+      .sum-banner {
+        flex-direction: column;
+        align-items: flex-start;
+      }
+      .header {
+        flex-direction: column;
+      }
+      .doc-badge {
+        text-align: left;
+      }
+    }
+
+    @media print {
+      body {
+        padding: 0;
+        background: #ffffff;
+      }
+      .sheet {
+        box-shadow: none;
+        border: none;
+        border-radius: 0;
+        max-width: 100%;
+      }
+      .page-body {
+        padding: 5mm 3mm;
+      }
+      .footer {
+        padding: 6px 3mm;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="sheet">
+    <div class="top-stripe"></div>
+
+    <div class="page-body">
+      <!-- ENCABEZADO -->
+      <div class="header">
+        <div class="brand">
+          <img src="data:image/jpeg;base64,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" alt="CloudTickets" />
+          <div>
+            <div class="brand-title">CloudTickets</div>
+            <div class="brand-sub">Plataforma de Boletería Digital, Taquilla y Control de Acceso</div>
+            <div class="brand-sub">cloud-tickets.com • Colombia</div>
+          </div>
+        </div>
+        <div class="doc-badge">
+          <div class="doc-label">Cuenta de Cobro y Liquidación</div>
+          <div class="doc-num">N.° CC-2026-019</div>
+          <div class="doc-date"><strong>Fecha de emisión:</strong> 26 de diciembre de 2026</div>
+          <div class="doc-date"><strong>Evento:</strong> NAVIDANCE 8</div>
+        </div>
+      </div>
+
+      <!-- CUENTA DE COBRO FORMAL -->
+      <div class="billing-box">
+        <div class="billing-row">
+          <div class="billing-cell">
+            <div class="field-label">Cliente (Debe a CloudTickets)</div>
+            <div class="field-val">Innersound / Dissociative</div>
+            <div class="field-sub"><strong>NIT / C.C.:</strong> 1.116.232.845</div>
+            <div class="field-sub"><strong>Correo:</strong> djfmontes86@gmail.com</div>
+            <div class="field-sub"><strong>Evento:</strong> NAVIDANCE 8 (25 de diciembre de 2026)</div>
+          </div>
+          <div class="billing-cell">
+            <div class="field-label">A favor de</div>
+            <div class="field-val">CloudTickets</div>
+            <div class="field-sub"><strong>Período liquidado:</strong> 20/11/2026 al 25/12/2026</div>
+          </div>
+        </div>
+
+        <div class="sum-banner">
+          <div>
+            <div class="lbl">Valor Total a Pagar por Servicio Tecnológico (5%)</div>
+            <div class="words">SON: QUINIENTOS DIECIOCHO MIL CUATROCIENTOS OCHENTA Y OCHO PESOS M/CTE</div>
+          </div>
+          <div class="amount">$518.488 COP</div>
+        </div>
+
+        <div class="concept-box">
+          <strong>Por concepto de:</strong> Prestación de servicio tecnológico de plataforma de boletería digital, gestión de taquilla, emisión de boletas PDF/QR, notificaciones por correo y WhatsApp, y control de acceso en puerta para el evento <strong>NAVIDANCE 8</strong>. El valor cobrado corresponde exclusivamente al <strong>5% de servicio incluido</strong> en el precio de venta de las <strong>148 boletas pagas</strong> (<em>Base Neta = Total / 1.05</em>; <em>Servicio 5% = Total − Base Neta</em>). No se cobra comisión sobre cortesías ni sobre multas por ingreso extemporáneo.
+        </div>
+      </div>
+
+      <!-- KPIs -->
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <div class="kpi-label">Total Bruto Boletería</div>
+          <div class="kpi-value">$10.888.250</div>
+          <div class="kpi-note">148 pagas + 31 cortesías</div>
+        </div>
+        <div class="kpi-card green">
+          <div class="kpi-label">Base Neta Organizador</div>
+          <div class="kpi-value">$10.369.762</div>
+          <div class="kpi-note">95.24% (sin servicio 5%)</div>
+        </div>
+        <div class="kpi-card highlight">
+          <div class="kpi-label">Servicio CloudTickets (5%)</div>
+          <div class="kpi-value">$518.488</div>
+          <div class="kpi-note">Valor cuenta de cobro</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Asistencia en Puerta</div>
+          <div class="kpi-value">161 / 179</div>
+          <div class="kpi-note">89.9% de ingresos totales</div>
+        </div>
+      </div>
+
+      <!-- TABLA 1: VENTAS, ASISTENCIA Y SERVICIO CON DESGLOSE UNITARIO -->
+      <div class="section">
+        <h3 class="section-title">
+          1. Detalle de Ventas, Asistencia y Servicio (5%) por Tipo de Ticket
+          <span class="sub">Servicio incluido en el valor unitario</span>
+        </h3>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Tipo de Ticket</th>
+                <th class="num">Precio Unit.</th>
+                <th class="num">Base Unit.</th>
+                <th class="num">Serv. Unit.</th>
+                <th class="center">Emit.</th>
+                <th class="center">Ingr.</th>
+                <th class="center">No Ingr.</th>
+                <th class="center">% Asist.</th>
+                <th class="num">Total Bruto</th>
+                <th class="num">Base Neta</th>
+                <th class="num">Servicio 5%</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>General Lanzamiento</strong></td>
+                <td class="num">$53.000</td>
+                <td class="num">$50.476</td>
+                <td class="num service-text">$2.524</td>
+                <td class="center">9</td>
+                <td class="center">8</td>
+                <td class="center">1</td>
+                <td class="center">88.9%</td>
+                <td class="num">$477.000</td>
+                <td class="num">$454.286</td>
+                <td class="num service-text">$22.714</td>
+              </tr>
+              <tr>
+                <td><strong>General</strong></td>
+                <td class="num">$68.250</td>
+                <td class="num">$65.000</td>
+                <td class="num service-text">$3.250</td>
+                <td class="center">53</td>
+                <td class="center">51</td>
+                <td class="center">2</td>
+                <td class="center">96.2%</td>
+                <td class="num">$3.617.250</td>
+                <td class="num">$3.445.000</td>
+                <td class="num service-text">$172.250</td>
+              </tr>
+              <tr>
+                <td><strong>General Taquilla</strong></td>
+                <td class="num">$79.000</td>
+                <td class="num">$75.238</td>
+                <td class="num service-text">$3.762</td>
+                <td class="center">86</td>
+                <td class="center">83</td>
+                <td class="center">3</td>
+                <td class="center">96.5%</td>
+                <td class="num">$6.794.000</td>
+                <td class="num">$6.470.476</td>
+                <td class="num service-text">$323.524</td>
+              </tr>
+              <tr class="muted-row">
+                <td>BackStage</td>
+                <td class="num">$84.000</td>
+                <td class="num">$80.000</td>
+                <td class="num">$4.000</td>
+                <td class="center">0</td>
+                <td class="center">0</td>
+                <td class="center">0</td>
+                <td class="center">0.0%</td>
+                <td class="num">$0</td>
+                <td class="num">$0</td>
+                <td class="num">$0</td>
+              </tr>
+              <tr>
+                <td><strong>Cortesia</strong></td>
+                <td class="num">$0</td>
+                <td class="num">$0</td>
+                <td class="num">$0</td>
+                <td class="center">31</td>
+                <td class="center">19</td>
+                <td class="center">12</td>
+                <td class="center">61.3%</td>
+                <td class="num">$0</td>
+                <td class="num">$0</td>
+                <td class="num">$0</td>
+              </tr>
+            </tbody>
+            <tfoot>
+              <tr>
+                <td>TOTAL BOLETERÍA</td>
+                <td class="num">—</td>
+                <td class="num">—</td>
+                <td class="num">—</td>
+                <td class="center">179</td>
+                <td class="center">161</td>
+                <td class="center">18</td>
+                <td class="center">89.9%</td>
+                <td class="num">$10.888.250</td>
+                <td class="num">$10.369.762</td>
+                <td class="num service-col">$518.488</td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+        <div class="note-box">
+          <strong>Resumen de asistencia:</strong>
+          Boletas pagas: <strong>148 vendidas</strong> → <strong>142 ingresaron (95.9%)</strong> y <strong>6 no ingresaron</strong>.
+          &nbsp;|&nbsp;
+          Cortesías: <strong>31 emitidas</strong> → <strong>19 ingresaron (61.3%)</strong> y <strong>12 no ingresaron</strong>.
+          &nbsp;|&nbsp;
+          Descuentos promocionales: <strong>$0</strong>. &nbsp;|&nbsp; Órdenes en abonos o pendientes: <strong>0</strong>.
+          Los valores unitarios de Base y Servicio se muestran redondeados al peso; los totales se liquidan exactamente sobre el Total Bruto (<em>Total / 1.05</em>).
+        </div>
+      </div>
+
+      <!-- TABLA 2: RECAUDO POR MEDIO DE PAGO -->
+      <div class="section">
+        <h3 class="section-title">
+          2. Recaudo de Boletería por Medio de Pago
+          <span class="sub">128 órdenes pagadas (PAID)</span>
+        </h3>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Medio de Pago</th>
+                <th class="center">Órdenes</th>
+                <th class="num">Total Recaudado</th>
+                <th class="num">Base Neta Org.</th>
+                <th class="num">Servicio 5%</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Efectivo Taquilla</strong> (CASH)</td>
+                <td class="center">44</td>
+                <td class="num">$4.650.250</td>
+                <td class="num">$4.428.810</td>
+                <td class="num service-text">$221.440</td>
+              </tr>
+              <tr>
+                <td><strong>Transferencia Web / Comprobante</strong> (COMPROBANTE)</td>
+                <td class="center">39</td>
+                <td class="num">$4.105.000</td>
+                <td class="num">$3.909.524</td>
+                <td class="num service-text">$195.476</td>
+              </tr>
+              <tr>
+                <td><strong>Transferencia Taquilla</strong> (TRANSFERENCIA)</td>
+                <td class="center">17</td>
+                <td class="num">$2.133.000</td>
+                <td class="num">$2.031.429</td>
+                <td class="num service-text">$101.571</td>
+              </tr>
+              <tr>
+                <td><strong>Manual / Cortesías</strong> (MANUAL)</td>
+                <td class="center">28</td>
+                <td class="num">$0</td>
+                <td class="num">$0</td>
+                <td class="num">$0</td>
+              </tr>
+            </tbody>
+            <tfoot>
+              <tr>
+                <td>TOTAL ÓRDENES PAGADAS</td>
+                <td class="center">128</td>
+                <td class="num">$10.888.250</td>
+                <td class="num">$10.369.762</td>
+                <td class="num service-col">$518.488</td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+        <div class="note-box">
+          <strong>Nota de auditoría:</strong> Se registraron <strong>4 órdenes canceladas</strong> por comprobante ($363.750 COP) que no generaron boletería.
+        </div>
+      </div>
+
+      <!-- SECCIÓN 3: MULTAS INGRESO EXTEMPORÁNEO -->
+      <div class="section late-box">
+        <div style="font-size:12.5px;font-weight:800;color:#92400e;">
+          3. Informativo: Multas por Ingreso Extemporáneo en Puerta (0% comisión)
+        </div>
+        <div style="font-size:11px;color:#78350f;margin-top:3px;">
+          Todos los recargos se registraron en ingresos tipo <strong>Cortesia</strong> posteriores a la hora límite (<strong>02:00 a. m.</strong>) a <strong>$40.000 COP</strong> c/u.
+        </div>
+        <div class="late-grid">
+          <div class="late-item">
+            <div class="l-lbl">Ingresos Normales (OK)</div>
+            <div class="l-val">149 boletas</div>
+          </div>
+          <div class="late-item">
+            <div class="l-lbl">Ingresos Extemporáneos</div>
+            <div class="l-val">12 boletas × $40.000</div>
+          </div>
+          <div class="late-item">
+            <div class="l-lbl">Recaudo Multas Puerta</div>
+            <div class="l-val">$480.000 COP</div>
+          </div>
+        </div>
+        <div style="font-size:10px;color:#92400e;margin-top:7px;">
+          Detalle operativo de escáner: 16 intentos bloqueados inicialmente por horario extemporáneo (12 autorizados con recargo) y 12 intentos duplicados rechazados. Total ingresos válidos: <strong>161</strong>.
+        </div>
+      </div>
+
+      <!-- RESUMEN FINAL + DATOS DE PAGO -->
+      <div class="bottom-grid">
+        <div class="panel">
+          <h4>Resumen Financiero de Liquidación</h4>
+          <div class="summary-line">
+            <span>Total Bruto Boletería (148 pagas + 31 cort.)</span>
+            <strong>$10.888.250</strong>
+          </div>
+          <div class="summary-line">
+            <span>(−) Servicio Tecnológico 5% CloudTickets</span>
+            <strong style="color:#1d4ed8;">−$518.488</strong>
+          </div>
+          <div class="summary-line">
+            <span>Base Neta Boletería (Organizador)</span>
+            <strong>$10.369.762</strong>
+          </div>
+          <div class="summary-line">
+            <span>(+) Multas Extemporáneas (12 × $40.000)</span>
+            <strong>$480.000</strong>
+          </div>
+          <div class="summary-line total">
+            <span>GRAN TOTAL RECAUDADO EVENTO</span>
+            <span>$11.368.250</span>
+          </div>
+          <div class="summary-line cobro">
+            <span>VALOR ESTA CUENTA DE COBRO (5%)</span>
+            <span>$518.488 COP</span>
+          </div>
+        </div>
+
+        <div class="panel">
+          <h4>Datos Bancarios para Pago del Servicio</h4>
+          <div style="font-size:11.5px;color:#334155;display:grid;gap:7px;margin-top:10px;">
+            <div><strong>Llave / Nequi:</strong> @NEQUIRON661</div>
+            <div><strong>Titular:</strong> Ronny Garcia</div>
+            <div><strong>NIT / C.C.:</strong> 1.116.248.661</div>
+            <div style="margin-top:6px;font-size:10.5px;color:#64748b;">
+              Favor enviar comprobante indicando referencia <strong>CC-2026-019</strong>.
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="legal-note">
+        <strong>Nota legal:</strong> La presente cuenta de cobro se expide como soporte de liquidación y cobro por la prestación de servicios tecnológicos de boletería digital prestados por CloudTickets al organizador responsable del evento <strong>NAVIDANCE 8</strong>. Los valores presentados fueron extraídos directamente de la base de datos de producción de la plataforma al corte del 26 de diciembre de 2026. El recaudo por venta de boletería y multas en puerta ingresó directamente a las cuentas/taquilla del organizador.
+      </div>
+
+      <!-- FIRMAS -->
+      <div class="signatures">
+        <div class="sig-block">
+          <div class="sig-name">CloudTickets</div>
+          <div>Ronny Garcia</div>
+          <div>C.C. / NIT: 1.116.248.661</div>
+        </div>
+        <div class="sig-block">
+          <div class="sig-name">Innersound / Dissociative</div>
+          <div>Fabian Montes</div>
+          <div>NIT / C.C.: 1.116.232.845</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="footer">
+      <span>CloudTickets • cloud-tickets.com • Documento CC-2026-019</span>
+      <span>Evento #19: NAVIDANCE 8 • Emitido: 26/12/2026 (Hora Colombia)</span>
+    </div>
+  </div>
+</body>
+</html>

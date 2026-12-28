@@ -159,9 +159,20 @@ router.post('/', deviceAuth, async (req, res) => {
 
       const { rows } = await client.query(
         `
-        SELECT t.*, tt.name as ticket_type_name, tt.entry_deadline_time, tt.lateness_surcharge_fee, tt.requires_admin_approval_if_late
+        SELECT t.*,
+               tt.name as ticket_type_name,
+               tt.event_id as ticket_event_id,
+               tt.entry_deadline_time,
+               tt.lateness_surcharge_fee,
+               tt.requires_admin_approval_if_late,
+               o.buyer_name,
+               o.buyer_cc,
+               o.group_custom_name,
+               es.code as seat_code
         FROM tickets t
         LEFT JOIN ticket_types tt ON t.ticket_type_id = tt.id
+        LEFT JOIN orders o ON o.id = t.order_id
+        LEFT JOIN event_seats es ON es.id = o.seat_id
         WHERE t.unique_code = $1
         FOR UPDATE OF t
         `,
@@ -189,6 +200,18 @@ router.post('/', deviceAuth, async (req, res) => {
         [eid]
       );
 
+      const ticketInfo = {
+        ticketId: ticket.id,
+        eventId: eid ? Number(eid) : (ticket.ticket_event_id ? Number(ticket.ticket_event_id) : null),
+        eventName: eventRows[0]?.name || null,
+        ticketTypeName: ticket.ticket_type_name || 'Ticket',
+        holderName: ticket.holder_name || ticket.buyer_name || payload?.hn || null,
+        holderCc: ticket.holder_cc || ticket.buyer_cc || null,
+        seatCode: ticket.seat_code || null,
+        groupName: ticket.group_custom_name || null,
+        usedAt: ticket.used_at || null
+      };
+
       if (eventRows.length) {
         const event = eventRows[0];
         eventStartDatetime = event.start_datetime || null;
@@ -201,7 +224,7 @@ router.post('/', deviceAuth, async (req, res) => {
             payload
           });
           await client.query('COMMIT');
-          return res.json({ valid: false, reason: 'EVENT_INACTIVE' });
+          return res.json({ valid: false, reason: 'EVENT_INACTIVE', ...ticketInfo });
         }
       }
 
@@ -218,7 +241,7 @@ router.post('/', deviceAuth, async (req, res) => {
         });
 
         await client.query('COMMIT');
-        return res.json({ valid: false, reason: 'INACTIVE' });
+        return res.json({ valid: false, reason: 'INACTIVE', ...ticketInfo });
       }
 
       if (usageContext === 'BENEFIT') {
@@ -239,7 +262,7 @@ router.post('/', deviceAuth, async (req, res) => {
           return res.json({
             valid: false,
             reason: mappedClaims.length ? 'BENEFIT_ALREADY_REDEEMED' : 'NO_BENEFITS',
-            eventId: eid ? Number(eid) : null
+            ...ticketInfo
           });
         }
 
@@ -258,7 +281,7 @@ router.post('/', deviceAuth, async (req, res) => {
           return res.json({
             valid: true,
             reason: 'BENEFITS_AVAILABLE',
-            eventId: eid ? Number(eid) : null,
+            ...ticketInfo,
             requiresSelection: true,
             benefitClaims: redeemableClaims
           });
@@ -289,7 +312,7 @@ router.post('/', deviceAuth, async (req, res) => {
         return res.json({
           valid: true,
           reason: 'BENEFIT_REDEEMED',
-          eventId: eid ? Number(eid) : null,
+          ...ticketInfo,
           benefitClaim: {
             id: Number(updatedClaim.id),
             benefitName: updatedClaim.benefit_name,
@@ -319,7 +342,7 @@ router.post('/', deviceAuth, async (req, res) => {
         return res.json({
           valid: false,
           reason: 'LIMIT_REACHED',
-          ticketTypeName: ticket.ticket_type_name || 'Ticket',
+          ...ticketInfo,
           allowedEntries,
           usedEntries
         });
@@ -345,7 +368,7 @@ router.post('/', deviceAuth, async (req, res) => {
         return res.json({
           valid: false,
           reason: 'LATE_ENTRY_RESTRICTED',
-          ticketId: ticket.id,
+          ...ticketInfo,
           ticketTypeName: ticket.ticket_type_name || 'Ticket General',
           entryDeadline: ticket.entry_deadline_time,
           currentTime: currentTimeStr,
@@ -398,8 +421,8 @@ router.post('/', deviceAuth, async (req, res) => {
       return res.json({
         valid: true,
         reason: allow_late_override ? 'OK_LATE_OVERRIDE' : 'OK',
-        eventId: eid ? Number(eid) : null,
-        ticketTypeName: ticket.ticket_type_name || 'Ticket',
+        ...ticketInfo,
+        usedAt: nextStatus === 'USED' ? new Date().toISOString() : ticketInfo.usedAt,
         usedEntries: Number(nextUsedEntries),
         allowedEntries: Number(allowedEntries),
         remainingEntries: Math.max(0, Number(allowedEntries) - Number(nextUsedEntries)),

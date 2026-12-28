@@ -628,6 +628,7 @@ router.get(
          FROM order_installments i
          JOIN orders o ON i.order_id = o.id
          WHERE i.status = 'APPROVED'
+           AND o.status != 'CANCELLED'
            AND (
              EXISTS (
                SELECT 1

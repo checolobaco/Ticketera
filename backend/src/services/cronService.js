@@ -1,6 +1,6 @@
 /**
  * cronService.js
- * FL1: Cron Job para cancelar automáticamente órdenes WAITING_PAYMENT que han caducado (más de 48 horas sin pago).
+ * FL1: Cron Job para cancelar automáticamente órdenes WAITING_PAYMENT que han caducado (más de 48 horas sin pago ni abonos aprobados).
  */
 
 'use strict';
@@ -15,10 +15,18 @@ async function cancelExpiredOrders() {
              payment_status = 'EXPIRED'
        WHERE status = 'WAITING_PAYMENT'
          AND created_at < NOW() - INTERVAL '48 hours'
+         AND COALESCE(total_paid_cents, 0) <= 0
+         AND COALESCE(payment_status, '') <> 'PARTIAL'
+         AND NOT EXISTS (
+           SELECT 1
+             FROM order_installments oi
+            WHERE oi.order_id = orders.id
+              AND oi.status = 'APPROVED'
+         )
     `);
 
     if (rowCount > 0) {
-      console.log(`⏱️ [FL1 Cron] Canceladas ${rowCount} orden(es) en WAITING_PAYMENT con más de 48h.`);
+      console.log(`⏱️ [FL1 Cron] Canceladas ${rowCount} orden(es) en WAITING_PAYMENT con más de 48h sin abonos aprobados.`);
     }
   } catch (err) {
     console.error('❌ [FL1 Cron Error] Fallo al cancelar órdenes expiradas:', err.message);
