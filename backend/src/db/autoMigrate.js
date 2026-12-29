@@ -311,7 +311,20 @@ async function ensurePosSchema(runner = db) {
     );`,
     `ALTER TABLE pos_sales ADD COLUMN IF NOT EXISTS warehouse_id INTEGER REFERENCES pos_warehouses(id) ON DELETE SET NULL;`,
     `ALTER TABLE pos_sales ADD COLUMN IF NOT EXISTS waiter_id INTEGER REFERENCES pos_waiters(id) ON DELETE SET NULL;`,
-    `CREATE UNIQUE INDEX IF NOT EXISTS idx_pos_sales_offline_uuid ON pos_sales(offline_uuid) WHERE offline_uuid IS NOT NULL;`,
+    `DO $$
+    BEGIN
+      IF EXISTS (
+        SELECT 1
+          FROM pg_indexes
+         WHERE schemaname = current_schema()
+           AND tablename = 'pos_sales'
+           AND indexname = 'idx_pos_sales_offline_uuid'
+           AND indexdef ILIKE '%WHERE%'
+      ) THEN
+        EXECUTE 'DROP INDEX IF EXISTS idx_pos_sales_offline_uuid';
+      END IF;
+    END $$;`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS idx_pos_sales_offline_uuid ON pos_sales(offline_uuid);`,
     `CREATE INDEX IF NOT EXISTS idx_pos_sales_event ON pos_sales(event_id, created_at);`,
     `CREATE INDEX IF NOT EXISTS idx_pos_sales_cashier ON pos_sales(cashier_id);`,
     `CREATE INDEX IF NOT EXISTS idx_pos_sales_waiter ON pos_sales(waiter_id);`,

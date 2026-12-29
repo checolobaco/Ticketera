@@ -652,8 +652,8 @@ export default function AdminPOSDashboard() {
             ))}
           </div>
         )}
-        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-          <span style={{ padding: '8px 10px', background: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: 8, fontSize: 13, fontWeight: 600, color: '#475569', whiteSpace: 'nowrap' }}>
+        <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+          <span style={{ padding: '8px 8px', background: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: 8, fontSize: 13, fontWeight: 600, color: '#475569', whiteSpace: 'nowrap', flexShrink: 0 }}>
             🇨🇴 +57
           </span>
           <input
@@ -667,7 +667,7 @@ export default function AdminPOSDashboard() {
                 addPhoneToSetting(fieldKey)
               }
             }}
-            style={{ flex: 1, minWidth: 0, padding: '8px 10px', borderRadius: 8, border: '1px solid #cbd5e1', fontSize: 14 }}
+            style={{ flex: '1 1 120px', minWidth: 0, boxSizing: 'border-box', padding: '8px 10px', borderRadius: 8, border: '1px solid #cbd5e1', fontSize: 14 }}
           />
           <button
             type="button"
@@ -681,7 +681,8 @@ export default function AdminPOSDashboard() {
               fontSize: 12,
               fontWeight: 700,
               cursor: 'pointer',
-              whiteSpace: 'nowrap'
+              whiteSpace: 'nowrap',
+              flexShrink: 0
             }}
           >
             + Agregar
@@ -810,7 +811,7 @@ export default function AdminPOSDashboard() {
   }
 
   return (
-    <div style={{ maxWidth: 1200, margin: '0 auto', padding: '16px' }}>
+    <div style={{ maxWidth: 1200, width: '100%', boxSizing: 'border-box', margin: '0 auto', padding: '12px 12px 88px', overflowX: 'clip' }}>
       <EventAdminMenu eventId={eventId} />
 
       {/* Header del POS */}
@@ -1573,16 +1574,18 @@ export default function AdminPOSDashboard() {
             </div>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(340px, 1fr))', gap: 16 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 340px), 1fr))', gap: 16 }}>
             {registers.map(reg => (
-              <div key={reg.id} style={{ background: '#fff', borderRadius: 12, padding: 18, border: '1px solid #e2e8f0', boxShadow: '0 2px 6px rgba(0,0,0,0.03)' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-                  <h4 style={{ margin: 0, fontSize: 18, color: '#0f172a' }}>{reg.name}</h4>
+              <div key={reg.id} style={{ background: '#fff', borderRadius: 12, padding: 14, minWidth: 0, boxSizing: 'border-box', border: '1px solid #e2e8f0', boxShadow: '0 2px 6px rgba(0,0,0,0.03)' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
+                  <h4 style={{ margin: 0, fontSize: 18, color: '#0f172a', minWidth: 0, wordBreak: 'break-word' }}>{reg.name}</h4>
                   <span style={{ 
                     padding: '3px 10px', 
                     borderRadius: 12, 
                     fontSize: 12, 
                     fontWeight: 700,
+                    whiteSpace: 'nowrap',
+                    flexShrink: 0,
                     background: reg.is_open ? '#dcfce7' : '#f3f4f6',
                     color: reg.is_open ? '#15803d' : '#64748b'
                   }}>
@@ -1594,7 +1597,7 @@ export default function AdminPOSDashboard() {
                   <strong>Ubicación:</strong> {reg.location || 'Barra General'}
                 </p>
 
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '8px 0' }}>
+                <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8, margin: '8px 0' }}>
                   <label style={{ fontSize: 12, fontWeight: 700, color: '#334155', whiteSpace: 'nowrap' }}>
                     🏭 Bodega:
                   </label>
@@ -1609,7 +1612,7 @@ export default function AdminPOSDashboard() {
                         alert(err.response?.data?.message || 'No se pudo asignar la bodega a la caja.')
                       }
                     }}
-                    style={{ flex: 1, padding: '5px 8px', fontSize: 12, borderRadius: 6, border: '1px solid #cbd5e1', background: '#fff' }}
+                    style={{ flex: 1, minWidth: 0, maxWidth: '100%', boxSizing: 'border-box', padding: '5px 8px', fontSize: 12, borderRadius: 6, border: '1px solid #cbd5e1', background: '#fff' }}
                   >
                     <option value="">Inventario global (sin bodega)</option>
                     {warehouses.map(w => (
@@ -1619,18 +1622,18 @@ export default function AdminPOSDashboard() {
                 </div>
 
                 <div style={{ background: '#f8fafc', padding: 12, borderRadius: 8, margin: '12px 0' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', fontSize: 13 }}>
                     <span style={{ color: '#64748b' }}>Saldo actual en efectivo:</span>
                     <strong style={{ fontSize: 16, color: '#0f172a' }}>{formatMoney(reg.current_balance_cents)}</strong>
                   </div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, marginTop: 4 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', fontSize: 12, marginTop: 4 }}>
                     <span style={{ color: '#94a3b8' }}>Base inicial:</span>
                     <span>{formatMoney(reg.opening_balance_cents)}</span>
                   </div>
 
                   {/* Ventas del turno por forma de pago */}
                   <div style={{ marginTop: 10, paddingTop: 8, borderTop: '1px solid #e2e8f0' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, fontWeight: 700, color: '#334155', marginBottom: 4 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', fontSize: 12, fontWeight: 700, color: '#334155', marginBottom: 4 }}>
                       <span>Ventas del turno ({reg.shift_transactions_count || 0} tx)</span>
                       <span style={{ color: '#059669' }}>{formatMoney(reg.shift_total_sales_cents || 0)}</span>
                     </div>
@@ -1639,7 +1642,7 @@ export default function AdminPOSDashboard() {
                     ) : (
                       <div style={{ display: 'grid', gap: 2, fontSize: 12, color: '#475569' }}>
                         {Object.entries(reg.shift_sales_by_method).map(([method, info]) => (
-                          <div key={method} style={{ display: 'flex', justifyContent: 'space-between' }}>
+                          <div key={method} style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
                             <span>• {method} ({info?.txCount || 0})</span>
                             <strong>{formatMoney(info?.totalCents || 0)}</strong>
                           </div>
@@ -1697,20 +1700,20 @@ export default function AdminPOSDashboard() {
                     </div>
                   )}
 
-                  <div style={{ display: 'flex', gap: 6 }}>
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                     <input
                       type="email"
                       placeholder="Correo del responsable..."
                       value={registerUserEmails[reg.id] || ''}
                       onChange={e => setRegisterUserEmails(prev => ({ ...prev, [reg.id]: e.target.value }))}
-                      style={{ flex: 1, padding: '6px 8px', fontSize: 12, borderRadius: 6, border: '1px solid #cbd5e1', minWidth: 0 }}
+                      style={{ flex: '1 1 150px', minWidth: 0, boxSizing: 'border-box', padding: '6px 8px', fontSize: 12, borderRadius: 6, border: '1px solid #cbd5e1' }}
                     />
                     <button
                       type="button"
                       className="btn-outline"
                       disabled={assigningRegId === reg.id}
                       onClick={() => handleAddRegisterUser(reg.id)}
-                      style={{ padding: '6px 10px', fontSize: 12, flexShrink: 0 }}
+                      style={{ padding: '6px 10px', fontSize: 12, flexShrink: 0, whiteSpace: 'nowrap' }}
                     >
                       {assigningRegId === reg.id ? '...' : '+ Asignar'}
                     </button>
@@ -1718,7 +1721,7 @@ export default function AdminPOSDashboard() {
                 </div>
 
                 {reg.is_open ? (
-                  <div style={{ display: 'flex', gap: 8 }}>
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                     <button
                       onClick={() => {
                         const reported = prompt('Arqueo preventivo de caja:\nIngresa el monto de efectivo físicamente contado (COP):')
@@ -1739,7 +1742,7 @@ export default function AdminPOSDashboard() {
                         }).catch(e => alert(e.response?.data?.message || e.message))
                       }}
                       className="btn-outline"
-                      style={{ flex: 1, padding: '8px', fontSize: 13 }}
+                      style={{ flex: 1, minWidth: 120, padding: '8px', fontSize: 13 }}
                     >
                       🔍 Arqueo Rápido
                     </button>
@@ -1762,7 +1765,7 @@ export default function AdminPOSDashboard() {
                           loadData()
                         }).catch(e => alert(e.response?.data?.message || e.message))
                       }}
-                      style={{ flex: 1, padding: '8px', fontSize: 13, background: '#fee2e2', color: '#991b1b', border: 'none', borderRadius: 8, fontWeight: 600, cursor: 'pointer' }}
+                      style={{ flex: 1, minWidth: 120, padding: '8px', fontSize: 13, background: '#fee2e2', color: '#991b1b', border: 'none', borderRadius: 8, fontWeight: 600, cursor: 'pointer' }}
                     >
                       🔒 Cerrar Caja
                     </button>
@@ -1788,7 +1791,7 @@ export default function AdminPOSDashboard() {
                 Aún no hay cierres ni arqueos registrados para este evento.
               </div>
             ) : (
-              <div style={{ background: '#fff', border: '1px solid #e2e8f0', borderRadius: 12, overflowX: 'auto' }}>
+              <div style={{ background: '#fff', border: '1px solid #e2e8f0', borderRadius: 12, maxWidth: '100%', overflowX: 'auto', WebkitOverflowScrolling: 'touch' }}>
                 <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12, minWidth: 920 }}>
                   <thead>
                     <tr style={{ background: '#f8fafc', textAlign: 'left', borderBottom: '1px solid #e2e8f0' }}>
@@ -1894,6 +1897,8 @@ export default function AdminPOSDashboard() {
                 color: allowNegativeStock ? '#92400e' : '#334155',
                 fontSize: 13,
                 fontWeight: 600,
+                maxWidth: '100%',
+                boxSizing: 'border-box',
                 cursor: togglingAllowNegativeStock ? 'wait' : 'pointer'
               }}>
                 <input
@@ -1922,14 +1927,14 @@ export default function AdminPOSDashboard() {
               Aún no hay bodegas creadas para este evento. Crea una bodega o cárgalas desde la hoja <strong>Bodegas</strong> del importador Excel.
             </div>
           ) : (
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(360px, 1fr))', gap: 16 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 360px), 1fr))', gap: 16 }}>
               {warehouses.map(wh => {
                 const addState = whAddForm[wh.id] || { productId: '', stockCurrent: '' }
                 return (
-                  <div key={wh.id} style={{ background: '#fff', borderRadius: 12, padding: 18, border: '1px solid #e2e8f0', boxShadow: '0 2px 6px rgba(0,0,0,0.03)' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-                      <h4 style={{ margin: 0, fontSize: 17, color: '#0f172a' }}>🏭 {wh.name}</h4>
-                      <span style={{ padding: '3px 10px', borderRadius: 12, fontSize: 11, fontWeight: 700, background: '#e0e7ff', color: '#3730a3' }}>
+                  <div key={wh.id} style={{ background: '#fff', borderRadius: 12, padding: 14, minWidth: 0, boxSizing: 'border-box', border: '1px solid #e2e8f0', boxShadow: '0 2px 6px rgba(0,0,0,0.03)' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 6 }}>
+                      <h4 style={{ margin: 0, fontSize: 17, color: '#0f172a', minWidth: 0, wordBreak: 'break-word' }}>🏭 {wh.name}</h4>
+                      <span style={{ padding: '3px 10px', borderRadius: 12, fontSize: 11, fontWeight: 700, background: '#e0e7ff', color: '#3730a3', whiteSpace: 'nowrap', flexShrink: 0 }}>
                         {wh.total_units || 0} und
                       </span>
                     </div>
@@ -1947,41 +1952,43 @@ export default function AdminPOSDashboard() {
                           const editKey = `${wh.id}_${it.product_id}`
                           const editVal = whStockEdits[editKey] !== undefined ? whStockEdits[editKey] : String(it.stock_current)
                           return (
-                            <div key={it.product_id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: '8px 10px', borderBottom: '1px solid #f1f5f9', fontSize: 12 }}>
-                              <div style={{ flex: 1, minWidth: 0 }}>
+                            <div key={it.product_id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, padding: '8px 10px', borderBottom: '1px solid #f1f5f9', fontSize: 12 }}>
+                              <div style={{ flex: '1 1 110px', minWidth: 0 }}>
                                 <div style={{ fontWeight: 600, color: '#0f172a', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                                   {it.product_name}
                                 </div>
                                 <div style={{ fontSize: 11, color: '#64748b' }}>{it.category || 'General'}</div>
                               </div>
-                              <input
-                                type="number"
-                                value={editVal}
-                                onChange={e => setWhStockEdits(prev => ({ ...prev, [editKey]: e.target.value }))}
-                                style={{ width: 68, padding: '4px 6px', borderRadius: 6, border: '1px solid #cbd5e1', textAlign: 'right', fontSize: 12 }}
-                              />
-                              <button
-                                type="button"
-                                className="btn-outline"
-                                disabled={whBusy === editKey}
-                                onClick={async () => {
-                                  try {
-                                    setWhBusy(editKey)
-                                    await api.put(`/api/pos/warehouses/${wh.id}/stock`, {
-                                      productId: it.product_id,
-                                      stockCurrent: Number(editVal || 0)
-                                    })
-                                    await loadData()
-                                  } catch (err) {
-                                    alert(err.response?.data?.message || 'Error actualizando stock.')
-                                  } finally {
-                                    setWhBusy(null)
-                                  }
-                                }}
-                                style={{ padding: '4px 8px', fontSize: 11 }}
-                              >
-                                {whBusy === editKey ? '...' : 'Guardar'}
-                              </button>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+                                <input
+                                  type="number"
+                                  value={editVal}
+                                  onChange={e => setWhStockEdits(prev => ({ ...prev, [editKey]: e.target.value }))}
+                                  style={{ width: 64, boxSizing: 'border-box', padding: '4px 6px', borderRadius: 6, border: '1px solid #cbd5e1', textAlign: 'right', fontSize: 12 }}
+                                />
+                                <button
+                                  type="button"
+                                  className="btn-outline"
+                                  disabled={whBusy === editKey}
+                                  onClick={async () => {
+                                    try {
+                                      setWhBusy(editKey)
+                                      await api.put(`/api/pos/warehouses/${wh.id}/stock`, {
+                                        productId: it.product_id,
+                                        stockCurrent: Number(editVal || 0)
+                                      })
+                                      await loadData()
+                                    } catch (err) {
+                                      alert(err.response?.data?.message || 'Error actualizando stock.')
+                                    } finally {
+                                      setWhBusy(null)
+                                    }
+                                  }}
+                                  style={{ padding: '4px 8px', fontSize: 11, whiteSpace: 'nowrap', flexShrink: 0 }}
+                                >
+                                  {whBusy === editKey ? '...' : 'Guardar'}
+                                </button>
+                              </div>
                             </div>
                           )
                         })
@@ -1993,43 +2000,45 @@ export default function AdminPOSDashboard() {
                       <select
                         value={addState.productId}
                         onChange={e => setWhAddForm(prev => ({ ...prev, [wh.id]: { ...addState, productId: e.target.value } }))}
-                        style={{ flex: 1, minWidth: 140, padding: '6px 8px', fontSize: 12, borderRadius: 6, border: '1px solid #cbd5e1' }}
+                        style={{ flex: '1 1 170px', minWidth: 0, maxWidth: '100%', boxSizing: 'border-box', padding: '6px 8px', fontSize: 12, borderRadius: 6, border: '1px solid #cbd5e1' }}
                       >
                         <option value="">Seleccionar producto...</option>
                         {products.filter(p => !p.is_recipe).map(p => (
                           <option key={p.id} value={p.id}>{p.name}</option>
                         ))}
                       </select>
-                      <input
-                        type="number"
-                        placeholder="Stock"
-                        value={addState.stockCurrent}
-                        onChange={e => setWhAddForm(prev => ({ ...prev, [wh.id]: { ...addState, stockCurrent: e.target.value } }))}
-                        style={{ width: 72, padding: '6px 8px', fontSize: 12, borderRadius: 6, border: '1px solid #cbd5e1', textAlign: 'right' }}
-                      />
-                      <button
-                        type="button"
-                        className="btn-primary"
-                        disabled={whBusy === `add_${wh.id}` || !addState.productId}
-                        onClick={async () => {
-                          try {
-                            setWhBusy(`add_${wh.id}`)
-                            await api.put(`/api/pos/warehouses/${wh.id}/stock`, {
-                              productId: Number(addState.productId),
-                              stockCurrent: Number(addState.stockCurrent || 0)
-                            })
-                            setWhAddForm(prev => ({ ...prev, [wh.id]: { productId: '', stockCurrent: '' } }))
-                            await loadData()
-                          } catch (err) {
-                            alert(err.response?.data?.message || 'Error asignando stock.')
-                          } finally {
-                            setWhBusy(null)
-                          }
-                        }}
-                        style={{ padding: '6px 10px', fontSize: 12 }}
-                      >
-                        {whBusy === `add_${wh.id}` ? '...' : '+ Asignar'}
-                      </button>
+                      <div style={{ display: 'flex', gap: 6, alignItems: 'center', flex: '0 0 auto' }}>
+                        <input
+                          type="number"
+                          placeholder="Stock"
+                          value={addState.stockCurrent}
+                          onChange={e => setWhAddForm(prev => ({ ...prev, [wh.id]: { ...addState, stockCurrent: e.target.value } }))}
+                          style={{ width: 76, boxSizing: 'border-box', padding: '6px 8px', fontSize: 12, borderRadius: 6, border: '1px solid #cbd5e1', textAlign: 'right' }}
+                        />
+                        <button
+                          type="button"
+                          className="btn-primary"
+                          disabled={whBusy === `add_${wh.id}` || !addState.productId}
+                          onClick={async () => {
+                            try {
+                              setWhBusy(`add_${wh.id}`)
+                              await api.put(`/api/pos/warehouses/${wh.id}/stock`, {
+                                productId: Number(addState.productId),
+                                stockCurrent: Number(addState.stockCurrent || 0)
+                              })
+                              setWhAddForm(prev => ({ ...prev, [wh.id]: { productId: '', stockCurrent: '' } }))
+                              await loadData()
+                            } catch (err) {
+                              alert(err.response?.data?.message || 'Error asignando stock.')
+                            } finally {
+                              setWhBusy(null)
+                            }
+                          }}
+                          style={{ padding: '6px 10px', fontSize: 12, whiteSpace: 'nowrap', flexShrink: 0 }}
+                        >
+                          {whBusy === `add_${wh.id}` ? '...' : '+ Asignar'}
+                        </button>
+                      </div>
                     </div>
                   </div>
                 )
@@ -2066,22 +2075,22 @@ export default function AdminPOSDashboard() {
           {summary ? (
             <div>
               {/* Tarjetas Superiores de Métricas */}
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 16, marginBottom: 20 }}>
-                <div style={{ background: '#fff', padding: 18, borderRadius: 12, border: '1px solid #e2e8f0' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))', gap: 16, marginBottom: 20 }}>
+                <div style={{ background: '#fff', padding: 14, minWidth: 0, boxSizing: 'border-box', borderRadius: 12, border: '1px solid #e2e8f0' }}>
                   <div style={{ color: '#64748b', fontSize: 13 }}>Total Recaudado en Barra</div>
                   <div style={{ fontSize: 26, fontWeight: 800, color: 'var(--accent)', marginTop: 6 }}>
                     {formatCop(summary.totalRevenueCop)}
                   </div>
                 </div>
 
-                <div style={{ background: '#fff', padding: 18, borderRadius: 12, border: '1px solid #e2e8f0' }}>
+                <div style={{ background: '#fff', padding: 14, minWidth: 0, boxSizing: 'border-box', borderRadius: 12, border: '1px solid #e2e8f0' }}>
                   <div style={{ color: '#64748b', fontSize: 13 }}>Transacciones Registradas</div>
                   <div style={{ fontSize: 26, fontWeight: 800, color: '#0f172a', marginTop: 6 }}>
                     {summary.totalTransactions}
                   </div>
                 </div>
 
-                <div style={{ background: '#fff', padding: 18, borderRadius: 12, border: '1px solid #e2e8f0' }}>
+                <div style={{ background: '#fff', padding: 14, minWidth: 0, boxSizing: 'border-box', borderRadius: 12, border: '1px solid #e2e8f0' }}>
                   <div style={{ color: '#64748b', fontSize: 13 }}>Ticket Promedio</div>
                   <div style={{ fontSize: 26, fontWeight: 800, color: '#059669', marginTop: 6 }}>
                     {summary.totalTransactions > 0 
@@ -2092,13 +2101,13 @@ export default function AdminPOSDashboard() {
               </div>
 
               {/* Formas de Pago */}
-              <div style={{ background: '#fff', padding: 20, borderRadius: 12, border: '1px solid #e2e8f0', marginBottom: 20 }}>
+              <div style={{ background: '#fff', padding: 16, boxSizing: 'border-box', borderRadius: 12, border: '1px solid #e2e8f0', marginBottom: 20 }}>
                 <h4 style={{ margin: '0 0 16px 0', fontSize: 16 }}>Desglose por Formas de Pago</h4>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12 }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 145px), 1fr))', gap: 12 }}>
                   {Object.keys(summary.paymentBreakdown || {}).map(method => {
                     const data = summary.paymentBreakdown[method]
                     return (
-                      <div key={method} style={{ background: '#f8fafc', padding: 14, borderRadius: 8, borderLeft: '4px solid var(--accent)' }}>
+                      <div key={method} style={{ background: '#f8fafc', padding: 14, minWidth: 0, boxSizing: 'border-box', borderRadius: 8, borderLeft: '4px solid var(--accent)' }}>
                         <div style={{ fontSize: 13, color: '#475569', fontWeight: 600 }}>{method}</div>
                         <div style={{ fontSize: 18, fontWeight: 700, marginTop: 4 }}>{formatCop(data.totalCop)}</div>
                         <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 2 }}>{data.txCount} transacciones</div>
@@ -2109,30 +2118,32 @@ export default function AdminPOSDashboard() {
               </div>
 
               {/* Top Productos */}
-              <div style={{ background: '#fff', padding: 20, borderRadius: 12, border: '1px solid #e2e8f0' }}>
+              <div style={{ background: '#fff', padding: 16, boxSizing: 'border-box', borderRadius: 12, border: '1px solid #e2e8f0' }}>
                 <h4 style={{ margin: '0 0 16px 0', fontSize: 16 }}>Top 10 Productos Más Vendidos</h4>
-                <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: 14 }}>
-                  <thead>
-                    <tr style={{ borderBottom: '1px solid #e2e8f0', color: '#64748b' }}>
-                      <th style={{ padding: '8px 0' }}>Producto</th>
-                      <th style={{ padding: '8px 0', textAlign: 'center' }}>Unidades Vendidas</th>
-                      <th style={{ padding: '8px 0', textAlign: 'right' }}>Recaudado</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {summary.topProducts?.map((tp, idx) => (
-                      <tr key={idx} style={{ borderBottom: '1px solid #f1f5f9' }}>
-                        <td style={{ padding: '10px 0', fontWeight: 600 }}>{tp.name}</td>
-                        <td style={{ padding: '10px 0', textAlign: 'center' }}>{tp.unitsSold}</td>
-                        <td style={{ padding: '10px 0', textAlign: 'right', fontWeight: 700 }}>{formatCop(tp.revenueCop)}</td>
+                <div style={{ overflowX: 'auto', WebkitOverflowScrolling: 'touch' }}>
+                  <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: 14 }}>
+                    <thead>
+                      <tr style={{ borderBottom: '1px solid #e2e8f0', color: '#64748b' }}>
+                        <th style={{ padding: '8px 0' }}>Producto</th>
+                        <th style={{ padding: '8px 0', textAlign: 'center' }}>Unidades Vendidas</th>
+                        <th style={{ padding: '8px 0', textAlign: 'right' }}>Recaudado</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody>
+                      {summary.topProducts?.map((tp, idx) => (
+                        <tr key={idx} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                          <td style={{ padding: '10px 0', fontWeight: 600 }}>{tp.name}</td>
+                          <td style={{ padding: '10px 0', textAlign: 'center' }}>{tp.unitsSold}</td>
+                          <td style={{ padding: '10px 0', textAlign: 'right', fontWeight: 700 }}>{formatCop(tp.revenueCop)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               </div>
 
               {/* Alertas de Stock Crítico y Predicción Proactiva */}
-              <div style={{ background: '#fff', padding: 20, borderRadius: 12, border: '1px solid #e2e8f0', marginTop: 20 }}>
+              <div style={{ background: '#fff', padding: 14, boxSizing: 'border-box', borderRadius: 12, border: '1px solid #e2e8f0', marginTop: 20 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
                   <div>
                     <h4 style={{ margin: 0, fontSize: 16, color: '#991b1b', display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -2149,12 +2160,12 @@ export default function AdminPOSDashboard() {
                     ✅ Todos los productos e insumos tienen inventario suficiente sobre sus umbrales mínimos.
                   </div>
                 ) : (
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: 14 }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 300px), 1fr))', gap: 14 }}>
                     {summary.lowStockAlerts?.products?.map((prod) => (
-                      <div key={prod.alert_key || `${prod.warehouse_id || 'global'}_${prod.id}`} style={{ background: '#fef2f2', border: '1px solid #fecaca', borderRadius: 10, padding: 14 }}>
+                      <div key={prod.alert_key || `${prod.warehouse_id || 'global'}_${prod.id}`} style={{ background: '#fef2f2', border: '1px solid #fecaca', borderRadius: 10, padding: 12, minWidth: 0, boxSizing: 'border-box' }}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
-                          <div>
-                            <strong style={{ fontSize: 15, color: '#991b1b', display: 'block' }}>{prod.name}</strong>
+                          <div style={{ minWidth: 0, flex: 1 }}>
+                            <strong style={{ fontSize: 15, color: '#991b1b', display: 'block', wordBreak: 'break-word' }}>{prod.name}</strong>
                             <span style={{
                               display: 'inline-block',
                               marginTop: 4,
@@ -2168,33 +2179,33 @@ export default function AdminPOSDashboard() {
                               {prod.warehouse_name ? `🏭 ${prod.warehouse_name}` : '🌐 Inventario General'}
                             </span>
                           </div>
-                          <span style={{ fontSize: 11, background: '#fee2e2', color: '#b91c1c', padding: '2px 6px', borderRadius: 6, fontWeight: 700, whiteSpace: 'nowrap' }}>
+                          <span style={{ fontSize: 11, background: '#fee2e2', color: '#b91c1c', padding: '2px 6px', borderRadius: 6, fontWeight: 700, whiteSpace: 'nowrap', flexShrink: 0 }}>
                             {prod.category || 'Barra'}
                           </span>
                         </div>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, marginTop: 10 }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 13, marginTop: 10 }}>
                           <span style={{ color: '#64748b' }}>
                             {prod.warehouse_id ? 'Stock en bodega:' : 'Stock general:'}
                           </span>
-                          <strong style={{ color: '#dc2626' }}>{prod.stock_current} und</strong>
+                          <strong style={{ color: '#dc2626', whiteSpace: 'nowrap' }}>{prod.stock_current} und</strong>
                         </div>
                         {prod.warehouse_id && (
-                          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, marginTop: 4 }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 13, marginTop: 4 }}>
                             <span style={{ color: '#64748b' }}>Stock general del evento:</span>
-                            <strong style={{ color: Number(prod.global_stock_current || 0) > Number(prod.stock_current || 0) ? '#0369a1' : '#475569' }}>
+                            <strong style={{ color: Number(prod.global_stock_current || 0) > Number(prod.stock_current || 0) ? '#0369a1' : '#475569', whiteSpace: 'nowrap' }}>
                               {prod.global_stock_current ?? prod.stock_current} und
                             </strong>
                           </div>
                         )}
-                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, marginTop: 4 }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 13, marginTop: 4 }}>
                           <span style={{ color: '#64748b' }}>Umbral de alerta mínima:</span>
-                          <span>{prod.stock_minimum_alert} und</span>
+                          <span style={{ whiteSpace: 'nowrap' }}>{prod.stock_minimum_alert} und</span>
                         </div>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, marginTop: 4 }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 13, marginTop: 4 }}>
                           <span style={{ color: '#64748b' }}>Ritmo de venta calculado:</span>
-                          <span style={{ fontWeight: 600, color: '#1e293b' }}>{prod.prediction?.hourlyRunRate || 0} und / hora</span>
+                          <span style={{ fontWeight: 600, color: '#1e293b', whiteSpace: 'nowrap' }}>{prod.prediction?.hourlyRunRate || 0} und / hora</span>
                         </div>
-                        <div style={{ marginTop: 10, paddingTop: 10, borderTop: '1px dashed #fca5a5', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <div style={{ marginTop: 10, paddingTop: 10, borderTop: '1px dashed #fca5a5', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
                           <div>
                             <div style={{ fontSize: 11, color: '#7f1d1d', textTransform: 'uppercase', fontWeight: 700 }}>Sugerido Próxima Hora</div>
                             <div style={{ fontSize: 18, fontWeight: 800, color: '#991b1b' }}>
@@ -2214,7 +2225,9 @@ export default function AdminPOSDashboard() {
                               cursor: 'pointer',
                               display: 'flex',
                               alignItems: 'center',
-                              gap: 6
+                              gap: 6,
+                              whiteSpace: 'nowrap',
+                              flexShrink: 0
                             }}
                           >
                             📲 Alertar WhatsApp
@@ -2250,15 +2263,15 @@ export default function AdminPOSDashboard() {
 
           <form onSubmit={handleSaveSettings}>
             {/* Tarjetas de Teléfonos por Rol */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: 16, marginBottom: 24 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 340px), 1fr))', gap: 16, marginBottom: 24 }}>
               
               {/* 1. Teléfono General / Administrador */}
-              <div style={{ background: '#fff', padding: 20, borderRadius: 14, border: '1px solid #e2e8f0', boxShadow: '0 2px 8px rgba(0,0,0,0.03)' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+              <div style={{ background: '#fff', padding: 16, minWidth: 0, boxSizing: 'border-box', borderRadius: 14, border: '1px solid #e2e8f0', boxShadow: '0 2px 8px rgba(0,0,0,0.03)' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
                   <strong style={{ fontSize: 16, display: 'flex', alignItems: 'center', gap: 6 }}>
                     <span>👑</span> Administrador / Principal
                   </strong>
-                  <span style={{ fontSize: 11, background: '#f1f5f9', color: '#475569', padding: '2px 8px', borderRadius: 6, fontWeight: 600 }}>
+                  <span style={{ fontSize: 11, background: '#f1f5f9', color: '#475569', padding: '2px 8px', borderRadius: 6, fontWeight: 600, whiteSpace: 'nowrap', flexShrink: 0 }}>
                     Respaldo General
                   </span>
                 </div>
@@ -2279,12 +2292,12 @@ export default function AdminPOSDashboard() {
               </div>
 
               {/* 2. Supervisor de Bodega / Inventario */}
-              <div style={{ background: '#fff', padding: 20, borderRadius: 14, border: '1px solid #e2e8f0', boxShadow: '0 2px 8px rgba(0,0,0,0.03)' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+              <div style={{ background: '#fff', padding: 16, minWidth: 0, boxSizing: 'border-box', borderRadius: 14, border: '1px solid #e2e8f0', boxShadow: '0 2px 8px rgba(0,0,0,0.03)' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
                   <strong style={{ fontSize: 16, display: 'flex', alignItems: 'center', gap: 6, color: '#b91c1c' }}>
                     <span>📦</span> Supervisor de Bodega
                   </strong>
-                  <span style={{ fontSize: 11, background: '#fee2e2', color: '#991b1b', padding: '2px 8px', borderRadius: 6, fontWeight: 600 }}>
+                  <span style={{ fontSize: 11, background: '#fee2e2', color: '#991b1b', padding: '2px 8px', borderRadius: 6, fontWeight: 600, whiteSpace: 'nowrap', flexShrink: 0 }}>
                     Stock & Insumos
                   </span>
                 </div>
@@ -2305,12 +2318,12 @@ export default function AdminPOSDashboard() {
               </div>
 
               {/* 3. Seguridad & Tesorería */}
-              <div style={{ background: '#fff', padding: 20, borderRadius: 14, border: '1px solid #e2e8f0', boxShadow: '0 2px 8px rgba(0,0,0,0.03)' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+              <div style={{ background: '#fff', padding: 16, minWidth: 0, boxSizing: 'border-box', borderRadius: 14, border: '1px solid #e2e8f0', boxShadow: '0 2px 8px rgba(0,0,0,0.03)' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
                   <strong style={{ fontSize: 16, display: 'flex', alignItems: 'center', gap: 6, color: '#b45309' }}>
                     <span>🛡️</span> Seguridad & Tesorería
                   </strong>
-                  <span style={{ fontSize: 11, background: '#fef3c7', color: '#92400e', padding: '2px 8px', borderRadius: 6, fontWeight: 600 }}>
+                  <span style={{ fontSize: 11, background: '#fef3c7', color: '#92400e', padding: '2px 8px', borderRadius: 6, fontWeight: 600, whiteSpace: 'nowrap', flexShrink: 0 }}>
                     Alto Efectivo
                   </span>
                 </div>
@@ -2331,12 +2344,12 @@ export default function AdminPOSDashboard() {
               </div>
 
               {/* 4. Auditoría Contable / Cierres de Turno */}
-              <div style={{ background: '#fff', padding: 20, borderRadius: 14, border: '1px solid #e2e8f0', boxShadow: '0 2px 8px rgba(0,0,0,0.03)' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+              <div style={{ background: '#fff', padding: 16, minWidth: 0, boxSizing: 'border-box', borderRadius: 14, border: '1px solid #e2e8f0', boxShadow: '0 2px 8px rgba(0,0,0,0.03)' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
                   <strong style={{ fontSize: 16, display: 'flex', alignItems: 'center', gap: 6, color: '#0369a1' }}>
                     <span>📋</span> Auditoría / Cierres de Turno
                   </strong>
-                  <span style={{ fontSize: 11, background: '#e0f2fe', color: '#075985', padding: '2px 8px', borderRadius: 6, fontWeight: 600 }}>
+                  <span style={{ fontSize: 11, background: '#e0f2fe', color: '#075985', padding: '2px 8px', borderRadius: 6, fontWeight: 600, whiteSpace: 'nowrap', flexShrink: 0 }}>
                     Cuadres de Caja
                   </span>
                 </div>
@@ -2357,12 +2370,12 @@ export default function AdminPOSDashboard() {
               </div>
 
               {/* 5. Productores & Gerencia */}
-              <div style={{ background: '#fff', padding: 20, borderRadius: 14, border: '1px solid #e2e8f0', boxShadow: '0 2px 8px rgba(0,0,0,0.03)' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+              <div style={{ background: '#fff', padding: 16, minWidth: 0, boxSizing: 'border-box', borderRadius: 14, border: '1px solid #e2e8f0', boxShadow: '0 2px 8px rgba(0,0,0,0.03)' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
                   <strong style={{ fontSize: 16, display: 'flex', alignItems: 'center', gap: 6, color: '#4338ca' }}>
                     <span>📈</span> Productores / Gerencia
                   </strong>
-                  <span style={{ fontSize: 11, background: '#e0e7ff', color: '#3730a3', padding: '2px 8px', borderRadius: 6, fontWeight: 600 }}>
+                  <span style={{ fontSize: 11, background: '#e0e7ff', color: '#3730a3', padding: '2px 8px', borderRadius: 6, fontWeight: 600, whiteSpace: 'nowrap', flexShrink: 0 }}>
                     Reportes Periódicos
                   </span>
                 </div>
@@ -2384,12 +2397,12 @@ export default function AdminPOSDashboard() {
             </div>
 
             {/* Parámetros Operativos y Automatizaciones */}
-            <div style={{ background: '#fff', padding: 24, borderRadius: 14, border: '1px solid #e2e8f0', marginBottom: 24 }}>
+            <div style={{ background: '#fff', padding: 16, boxSizing: 'border-box', borderRadius: 14, border: '1px solid #e2e8f0', marginBottom: 24 }}>
               <h4 style={{ margin: '0 0 16px 0', fontSize: 17, display: 'flex', alignItems: 'center', gap: 8 }}>
                 <span>⚙️</span> Umbrales de Seguridad y Disparo Automático
               </h4>
 
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 20, marginBottom: 20 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 260px), 1fr))', gap: 20, marginBottom: 20 }}>
                 <div>
                   <label style={{ display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 6, color: '#334155' }}>
                     Umbral de Efectivo en Caja para Alerta de Seguridad (COP):
@@ -2400,7 +2413,7 @@ export default function AdminPOSDashboard() {
                     step="50000"
                     value={posSettings.cash_alert_threshold_cop || 2000000}
                     onChange={e => setPosSettings({ ...posSettings, cash_alert_threshold_cop: Number(e.target.value) })}
-                    style={{ width: '100%', padding: 10, borderRadius: 8, border: '1px solid #cbd5e1', fontSize: 15, fontWeight: 700 }}
+                    style={{ width: '100%', boxSizing: 'border-box', padding: 10, borderRadius: 8, border: '1px solid #cbd5e1', fontSize: 15, fontWeight: 700 }}
                   />
                   <div style={{ fontSize: 12, color: '#64748b', marginTop: 4 }}>
                     Dispara alerta a Seguridad cuando el saldo en efectivo de la gaveta supere este valor.
@@ -2413,7 +2426,7 @@ export default function AdminPOSDashboard() {
                       type="checkbox"
                       checked={posSettings.auto_stock_alerts !== false}
                       onChange={e => setPosSettings({ ...posSettings, auto_stock_alerts: e.target.checked })}
-                      style={{ width: 18, height: 18 }}
+                      style={{ width: 18, height: 18, flexShrink: 0 }}
                     />
                     <span>Activar alertas automáticas de Stock Crítico al vender</span>
                   </label>
@@ -2423,7 +2436,7 @@ export default function AdminPOSDashboard() {
                       type="checkbox"
                       checked={posSettings.auto_cash_alerts !== false}
                       onChange={e => setPosSettings({ ...posSettings, auto_cash_alerts: e.target.checked })}
-                      style={{ width: 18, height: 18 }}
+                      style={{ width: 18, height: 18, flexShrink: 0 }}
                     />
                     <span>Activar alertas automáticas de Alto Efectivo en Caja</span>
                   </label>
@@ -2433,7 +2446,7 @@ export default function AdminPOSDashboard() {
                       type="checkbox"
                       checked={posSettings.auto_closing_alerts !== false}
                       onChange={e => setPosSettings({ ...posSettings, auto_closing_alerts: e.target.checked })}
-                      style={{ width: 18, height: 18 }}
+                      style={{ width: 18, height: 18, flexShrink: 0 }}
                     />
                     <span>Activar notificación automática al cerrar turno de barra</span>
                   </label>
@@ -2443,7 +2456,7 @@ export default function AdminPOSDashboard() {
                       type="checkbox"
                       checked={Boolean(posSettings.require_waiter_on_sale)}
                       onChange={e => setPosSettings({ ...posSettings, require_waiter_on_sale: e.target.checked })}
-                      style={{ width: 18, height: 18 }}
+                      style={{ width: 18, height: 18, flexShrink: 0 }}
                     />
                     <span>Exigir mesero obligatorio en cada venta del POS</span>
                   </label>
@@ -2453,7 +2466,7 @@ export default function AdminPOSDashboard() {
                       type="checkbox"
                       checked={Boolean(posSettings.allow_negative_stock)}
                       onChange={e => setPosSettings({ ...posSettings, allow_negative_stock: e.target.checked })}
-                      style={{ width: 18, height: 18 }}
+                      style={{ width: 18, height: 18, flexShrink: 0 }}
                     />
                     <span>Permitir ventas sin stock (stock negativo en bodega)</span>
                   </label>
@@ -2470,6 +2483,9 @@ export default function AdminPOSDashboard() {
                     padding: '12px 28px',
                     fontSize: 15,
                     fontWeight: 700,
+                    maxWidth: '100%',
+                    justifyContent: 'center',
+                    textAlign: 'center',
                     display: 'flex',
                     alignItems: 'center',
                     gap: 8,
